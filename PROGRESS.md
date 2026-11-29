@@ -6,6 +6,8 @@
 - [x] 1.5.4 ベースライン（Linux）: 既存テスト 459 passed / 24 skipped を再現（2026-11-29、Python 3.12、pytest 既定 testpaths）。設計書の数値と一致。Windows 実機での再現は未実施（PC 側）。
 - [ ] 1.5.3 上流追従台帳（ガッツ）
 - [ ] 2.7.6 / B-01〜B-05 ベース改変（ゆい）
+- [x] xpm/ 骨組み＋空シェル（`python -m xpm` で起動確認、470 passed / 24 skipped、ruff 通過）
+- [x] 2.1.2 CI 拡張：lint（ruff check / format）の対象に xpm/ を追加。pytest は pyproject の testpaths で xpm/tests を収集
 - [ ] 2.5.1 SQLite データモデル＋移行（ボブ、計画作成から）
 - [ ] 2.5.2 鍵管理 DPAPI＋AES-GCM
 - [ ] 2.7.3 日本語化

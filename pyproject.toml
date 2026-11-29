@@ -28,10 +28,10 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["src"]
+known-first-party = ["src", "xpm"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "chrome_engine/tests"]
+testpaths = ["tests", "chrome_engine/tests", "xpm/tests"]
 
 [tool.ruff.lint.per-file-ignores]
 # Standalone scripts that drive a running FoxProfile; one must edit sys.path first.

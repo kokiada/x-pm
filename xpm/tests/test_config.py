@@ -34,10 +34,19 @@ def test_api_port_env_override(_reload_config, monkeypatch):
     assert config.API_PORT == 39201
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows では LOCALAPPDATA 側の既定になる")
 def test_default_home_linux(_reload_config, monkeypatch):
     monkeypatch.delenv("XPM_HOME", raising=False)
     importlib.reload(config)
     assert Path.home() / ".local" / "share" / "x-pm" == config.HOME
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 専用の既定パス")
+def test_default_home_windows(_reload_config, monkeypatch, tmp_path):
+    monkeypatch.delenv("XPM_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    importlib.reload(config)
+    assert tmp_path / "x-pm" == config.HOME
 
 
 def test_home_env_override(_reload_config, monkeypatch, tmp_path):

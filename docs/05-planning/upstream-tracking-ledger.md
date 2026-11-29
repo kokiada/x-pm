@@ -10,9 +10,9 @@
 | 上流 | 固定版 | 確認日 | 備考 |
 | --- | --- | --- | --- |
 | FoxProfile | v2.5.0（コミット c0c4806d） | 2026-11-25 | ベース。MIT。フォークで持つ |
-| Camoufox（PyPI `camoufox`） | 0.5.9（要確認） | — | FoxProfile が使う版。リポジトリ現行のラッパーは 0.5.7 → camoucore 0.6.2 と構成が違うため固定が必須 |
+| Camoufox（PyPI `camoufox`） | 0.5.9 | 2026-11-29 | FoxProfile が使う版（requirements `camoufox[geoip]>=0.5.9`、実環境 0.5.9、ゆい確認済み）。リポジトリ現行のラッパーは 0.5.7 → camoucore 0.6.2 と構成が違うため固定が必須 |
 | camoucore（分離後ラッパー） | 0.6.2（要確認） | — | camoufox 0.5.x → camoucore（0.6系）分離への追従計画は 3 節参照 |
-| Playwright | 要確認 | — | ec8e39d の固定版をここに記入する |
+| Playwright | 1.62.0 | 2026-11-29 | ec8e39d 時点の実環境インストール版（ゆい確認済み） |
 | Camoufox バイナリ版 | 要確認（`camoufox fetch` の版を固定） | — | 1.5.5 の配布方針と連動 |
 
 ## 2. 月次マージ手順

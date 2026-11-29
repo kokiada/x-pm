@@ -1,8 +1,10 @@
-# 03-P4 仕上げ（個人用ビルド・操作性・AI・管理・API）
+# 03-P4 仕上げ（個人用ビルド・操作性・管理・API）
 
-作成日: 2026-11-29（JST）／ 対象機能 25 件 ／ WBS: 17.1（個人用ビルドに読み替え）, 3.x（UI 仕上げ）, 10.x（AI）, 11.2（拡張）, 19.x（管理・設定）, 18.x（API・MCP）, 20.1（個人用の安全確認）
+作成日: 2026-11-29（JST）／ 対象機能 17 件 ／ WBS: 17.1（個人用ビルドに読み替え）, 3.x（UI 仕上げ）, 11.2（拡張）, 19.x（管理・設定）, 18.x（API・MCP）, 20.1（個人用の安全確認）
 
 **前提**: 個人で使うための仕上げ。配布・自動更新・署名・利用者管理・サーバー送信は作らない（P5）。
+
+**対象外（Q-04）**: AI-01〜06、PST-16、ANA-10 は作らない。投稿作成に AI カードは置かない。設定・ナビ・API にも AI の項目を出さない。
 
 ## 1. 画面
 
@@ -35,47 +37,12 @@ X のページの中にバーを差し込まず（D-12）、アプリ側に小�
 
 XDeck の操作バーのうち、フォロー一括削除・ポスト一括削除・ウェルカムメッセージ・いいねした人に DM は P6 / 範囲外なので置かない。
 
-### S-32 AI で投稿文を作る
-
-```
-┌ AI で投稿文を作る ─────────────────────────────────────────────┐
-│ 接続 [Claude ▼] モデル [一覧から ▼ ⟳]   今月の概算 ¥…（推測値）   │
-│ テーマ・指示 [冬の新作スイーツの告知                         ]  │
-│ 件数 [10]  最大文字数 [140]  口調 [ていねい ▼]  ハッシュタグ [#新作] │
-│ 文体の参考（最大 10）[＋]                                        │
-│                                              [作る]             │
-├────────────────────────────────────────────────────────────────┤
-│ ☑ 1) …（編集可）                          124 字                │
-│ ☐ 2) …                                     98 字                │
-│ 選択 6 件: タグ [冬] → グループ [告知 ▼] に [テンプレ登録]        │
-└────────────────────────────────────────────────────────────────┘
-```
-
-## 2. 主な流れ
-
-### 2.1 AI 生成
-
-```mermaid
-sequenceDiagram
-  participant UI as S-32
-  participant AI as AiService
-  participant K as SecretRepository
-  participant P as Anthropic/OpenAI
-  UI->>AI: generate(kind, params)
-  AI->>AI: 共通の指示（AI-04）＋テンプレートで指示文を作る
-  AI->>K: get(provider の API キー)
-  AI->>P: HTTPS（キーはヘッダーだけ、ログに出さない）
-  P-->>AI: 文案、トークン数
-  AI->>AI: ai_generations に記録（キーは記録しない）
-  AI-->>UI: 候補[]
-```
-
 ## 3. 機能
 
 ### PLT-01 Windows 個人用ビルド
 
 - **目的**: 自分の Windows 10/11（64bit）で、ダブルクリックで起動できる形にする（XDeck のインストーラ配布の個人版の読み替え）。
-- **流れ**: 06 の 4 節。PyInstaller の one-folder（推測: Flet・Playwright を同梱できるかは P4 の最初に確かめる。駄目なら「同梱 Python ＋ 起動用 .cmd」にする）。Camoufox のブラウザ本体は同梱せず、初回起動時に `camoufox fetch` 相当で取得（ベースと同じ）。管理者権限は不要、データは `%LOCALAPPDATA%\XAM`。
+- **流れ**: 06 の 4 節。PyInstaller の one-folder（推測: Flet・Playwright を同梱できるかは P4 の最初に確かめる。駄目なら「同梱 Python ＋ 起動用 .cmd」にする）。Camoufox のブラウザ本体は同梱せず、初回起動時に `camoufox fetch` 相当で取得（ベースと同じ）。管理者権限は不要、データは `%LOCALAPPDATA%\x-pm`。
 - **画面**: 初回起動のウィザード: ブラウザ取得の進み具合 → 鍵の作成（SEC-09）→ FoxProfile の取り込み（あれば）。設定 › 起動「Windows のログイン時に起動」（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）、「トレイに常駐」。
 - **受入基準**:
   - AC1: Python が入っていない Windows 11 で、フォルダをコピーして起動できる。
@@ -129,11 +96,11 @@ sequenceDiagram
 ### UI-08 保存先設定
 
 - **目的**: 保存先のフォルダと、投稿者ごとのフォルダ分けを決める。
-- **画面**: 設定 › 保存場所: フォルダ（既定 `%USERPROFILE%\Downloads\XAM`）、「投稿者ごとにフォルダを分ける」。
+- **画面**: 設定 › 保存場所: フォルダ（既定 `%USERPROFILE%\Downloads\x-pm`）、「投稿者ごとにフォルダを分ける」。
 - **入力・検証**: 書き込めるフォルダか確かめる。
 - **データ**: `settings.downloads.dir`、`settings.downloads.per_author`。
 - **受入基準**:
-  - AC1: フォルダ分け ON で `…\XAM\<handle>\` に保存される。
+  - AC1: フォルダ分け ON で `…\x-pm\<handle>\` に保存される。
 
 ### UI-09 外観（ライト / ダーク）
 
@@ -146,7 +113,7 @@ sequenceDiagram
 ### UI-10 UI スタイル切替
 
 - **目的**: 2 つの見た目（既定の「すっきり」と「やわらか」）を切り替える。XDeck の見た目は真似しない（色・形は自前で決める）。
-- **流れ**: `xam/ui/theme.py` に 2 つの `ft.Theme`（色・角の丸み・影・余白）を定義し、`settings.ui.style` で選ぶ。
+- **流れ**: `xpm/ui/theme.py` に 2 つの `ft.Theme`（色・角の丸み・影・余白）を定義し、`settings.ui.style` で選ぶ。
 - **受入基準**:
   - AC1: 切り替えると、全画面の色と角の丸みが変わる。
 
@@ -159,87 +126,11 @@ sequenceDiagram
   - AC1: 「同時」で「同時に開けるブラウザ数」が見つかる。
   - AC2: 該当なしなら「見つかりません」。
 
-### PST-16 AI カード（作成・言い換え）
-
-- **目的**: 投稿作成画面で、本文が空ならテーマから作り、あれば言い換え案を出す。
-- **画面**: S-10 の [AI カード]: 空なら「テーマ」欄、あれば「言い換え N 件」。候補をクリックで本文に入る。
-- **流れ**: 2.1（`kind = from_theme | paraphrase`）。AI の接続が無ければ AI-01 の画面へ案内。
-- **API**: `POST /api/v1/ai/generate {kind, input, count, max_chars, tone?}` → `{candidates[], usage:{input_tokens, output_tokens}}`。
-- **受入基準**:
-  - AC1: 本文ありで 3 件の言い換えが出て、選ぶと本文が置き換わる。
-  - AC2: 接続が無いと設定へ案内される。
-
-### ANA-10 AI 分析要約
-
-- **目的**: 分析の数字を AI に要約させる（推測: XDeck は画面仕様を公開していない。内容はこの設計で決めたもの）。
-- **画面**: S-22 の [AI で要約]。期間とアカウントは今の選択。
-- **流れ**: 集計値（アカウント別の合計、上位 5 投稿の本文の先頭 50 字と数字、時間帯別の上位）だけを送る。トークン・Cookie・プロキシ情報は送らない。
-- **API**: `POST /api/v1/analytics/summary {profile_ids[], from, to}` → `{summary_md}`。
-- **受入基準**:
-  - AC1: 要約が 1 分以内に出る。
-  - AC2: 送った内容（`ai_generations.request_json`）に秘密が含まれない。
-
-### AI-01 AI の接続（Claude / OpenAI）
-
-- **目的**: AI の API キーを登録し、接続を確かめる。
-- **画面**: 設定 › AI: プロバイダごとに「API キー」か「環境変数を使う」（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`）、[接続テスト]。XDeck の「Claude にブラウザでログイン（公式 CLI 経由）」は作らない（個人用には API キーで足りる。推測: CLI 経由の認証の扱いが利用規約上どうかを確かめていないため）。
-- **流れ**: キーは `SecretRepository`（DPAPI ＋ AES-GCM、01 の 4 節）。テストはモデル一覧の取得が成功すれば OK。
-- **データ**: `ai_providers`、`secrets(kind='ai_key')`。
-- **API**: `PUT /api/v1/ai/providers/{provider} {auth_kind, api_key?}`、`POST /ai/providers/{provider}/test`。
-- **エラー**: 401 → 「キーが違う」、ネットワーク → 「つながらない」。
-- **受入基準**:
-  - AC1: 正しいキーでテストが成功し、違うキーで失敗する。
-  - AC2: キーは画面・ログ・書き出しに平文で出ない（下 4 文字だけ表示）。
-
-### AI-02 AI モデル選択
-
-- **目的**: 使えるモデルを一覧から選ぶ。
-- **流れ**: 各社のモデル一覧 API（Anthropic `GET /v1/models`、OpenAI `GET /v1/models`）を 1 時間キャッシュ（`ai_providers.models_cache_json`）、[⟳] で取り直し。手入力も可。既定は一覧の先頭ではなく、利用者が一度選んだもの（XDeck の既定モデル名はこちらでは固定しない）。権限の無いモデルで 403/404 → 「このモデルは使えません」。
-- **API**: `GET /api/v1/ai/providers/{provider}/models?refresh=0|1`、`PATCH /ai/providers/{provider} {default_model}`。
-- **受入基準**:
-  - AC1: 接続後、モデルの一覧が出て選べる。
-  - AC2: 1 時間以内の再表示は API を呼ばない。
-
-### AI-03 投稿文のまとめ生成
-
-- **目的**: テーマ・指示から 1〜100 件の文案を作り、選んだものをテンプレに登録する。
-- **画面**: S-32。口調 6 種（くだけた / ていねい / 明るく勢い / 専門家風 / エピソード風 / 問いかけで終える）、最大文字数（既定 140）、ハッシュタグ、文体の参考（最大 10）。
-- **流れ**: 2.1（`kind = bulk_posts`）。出力は JSON の配列で返させ、形が違えば 1 回だけ作り直し。件数が多いときは 20 件ずつに分けて呼ぶ。文字数超えは赤く表示（自動で切らない）。登録は SCH-14 の重複除去を通す。
-- **API**: `POST /api/v1/ai/generate {kind:"bulk_posts", theme, count, max_chars, tone, hashtags[], examples[]}`、`POST /templates/bulk-create`（登録）。
-- **受入基準**:
-  - AC1: 10 件指示で 10 件出る。
-  - AC2: 6 件選んで登録すると、指定グループに 6 件増える。
-
-### AI-04 共通の指示
-
-- **目的**: 毎回の生成に足す前置き（口調・NG 語・商品名・立場）を決める。
-- **画面**: 設定 › AI「共通の指示」（最大 2,000 文字）。
-- **データ**: `settings.ai.instructions`。
-- **API**: `GET/PUT /api/v1/ai/instructions`。
-- **受入基準**:
-  - AC1: NG 語を指示すると、生成結果にその語が含まれにくくなる（目視で 10 件確認）。
-
-### AI-05 返信案・DM 文面・bio・リライト
-
-- **目的**: 返信案、DM の文面、プロフィール文、伸びた投稿の書き直しを AI で作る。
-- **画面**: S-32 のタブ「返信案」（元の投稿 URL か本文）、「DM 文面」、「プロフィール文」、「リライト」。結果は**コピーして使う**だけで、DM の送信・一括送信はしない（P6）。返信案は SRC-07 のリプ欄にも出す。
-- **API**: `POST /api/v1/ai/generate {kind:"reply"|"dm_text"|"bio"|"rewrite", input, count}`。
-- **受入基準**:
-  - AC1: 投稿 URL から返信案が 3 件出る。
-  - AC2: DM 文面のタブに送信ボタンが無い。
-
-### AI-06 AI の利用料は自分の負担
-
-- **目的**: AI の料金は Anthropic / OpenAI の自分のアカウントに請求される、と分かるようにし、使いすぎを防ぐ。
-- **画面**: 設定 › AI に注意書き。今月のトークン数の合計（`ai_generations`）と概算金額（単価は利用者が入力。推測: 公式価格を自動で取らない）。月の上限トークン数（任意）を超えたら生成を止める（Q-04）。
-- **受入基準**:
-  - AC1: 上限を超えると生成ボタンが止まり、理由が出る。
-
 ### PRX-08 拡張機能の取り込み（Firefox アドオン）
 
 - **目的**: ブラウザに拡張機能を入れる。Camoufox は Firefox 系なので、XDeck の「Chrome 拡張」は **Firefox アドオン**に読み替える。
 - **画面**: 管理画面 › 拡張機能: [フォルダから] [.xpi / .zip から] [AMO の URL から]（推測: addons.mozilla.org からの .xpi の取得 URL の形は P4 で確認）、「既定で全プロファイルに読み込む」、プロファイルごとの ON/OFF、「動作は保証しない」の注意。
-- **流れ**: 取り込んだものは `XAM_HOME\extensions\<id>\` に展開（`manifest.json` が必須。camoufox 0.5.9 の `addons.confirm_paths` が展開済みフォルダを要求することを確認済み）。起動時に `runner_hooks` が `launch_config["addons"]` に、そのプロファイルで有効なフォルダを足す（02 の 10 節）。変更は次の起動から。Camoufox 既定の uBlock Origin は既定 OFF（02 の 10 節、`exclude_addons`）。Chrome エンジンにしたとき（Q-03）だけ `chrome_unpacked` を使う。
+- **流れ**: 取り込んだものは `XPM_HOME\extensions\<id>\` に展開（`manifest.json` が必須。camoufox 0.5.9 の `addons.confirm_paths` が展開済みフォルダを要求することを確認済み）。起動時に `runner_hooks` が `launch_config["addons"]` に、そのプロファイルで有効なフォルダを足す（02 の 10 節）。変更は次の起動から。Camoufox 既定の uBlock Origin は既定 OFF（02 の 10 節、`exclude_addons`）。Chrome エンジンにしたとき（Q-03）だけ `chrome_unpacked` を使う。
 - **データ**: `extensions`、`profile_extensions`。
 - **API**: `GET/POST /api/v1/extensions`（multipart か `{path|url}`）、`PATCH/DELETE /extensions/{id}`、`PUT /x/profiles/{id}/extensions {extension_ids[]}`。
 - **エラー**: `manifest.json` が無い → 「展開済みのアドオンではありません」。
@@ -250,7 +141,7 @@ sequenceDiagram
 ### ADM-01 管理画面（一覧形式）
 
 - **目的**: 表形式の管理画面で、各ページを切り替える。
-- **画面**: 左のナビ: プロファイル / 分析 / 予約 / テンプレ・メディア / ポスト検索 / AI / プロキシ / 拡張機能 / ログ / 設定。XDeck の「端末間共有・ユーザー・資格情報」は P5 なので無い。[ブラウザに戻る] でメインの画面（P1 の S-01）へ。
+- **画面**: 左のナビ: プロファイル / 分析 / 予約 / テンプレ・メディア / ポスト検索 / プロキシ / 拡張機能 / ログ / 設定。XDeck の「端末間共有・ユーザー・資格情報」は P5 なので無い。[ブラウザに戻る] でメインの画面（P1 の S-01）へ。
 - **受入基準**:
   - AC1: すべてのページにナビから 1 クリックで行ける。
 
@@ -278,15 +169,15 @@ sequenceDiagram
 ### ADM-08 設定ページ一覧
 
 - **目的**: 設定を 1 画面にまとめる。
-- **画面**: 個人版の項目: バージョン / 外観 / ブラウザ（同時に開ける数、裏起動の数、既定エンジン＝Camoufox〔変更は Koki 判断、Q-03〕）/ アカウントの安全（ペースの既定）/ コンパニオンバー / 分析・自動検査 / AI / 拡張機能 / 新規プロファイルの既定 / Cookie / 起動 / 自動化 API / 保存場所 / Discord / バックアップ。XDeck の「端末ロック・不具合自動報告・管理者以上」は P5 なので無い。
+- **画面**: 個人版の項目: バージョン / 外観 / ブラウザ（同時に開ける数、裏起動の数、既定エンジン＝Camoufox〔変更は Koki 判断、Q-03〕）/ アカウントの安全（ペースの既定）/ コンパニオンバー / 分析・自動検査 / 拡張機能 / 新規プロファイルの既定 / Cookie / 起動 / 自動化 API / 保存場所 / Discord / バックアップ。XDeck の「端末ロック・不具合自動報告・管理者以上」は P5 なので無い。
 - **データ**: `settings`（01 の 3.10）。
 - **受入基準**:
   - AC1: 変更は保存ボタン無しで反映され、再起動後も保たれる。
 
 ### API-01 ローカル REST API
 
-- **目的**: スクリプトから、プロファイル・ブラウザ・X 操作・予約・テンプレ・インプ通知・AI を使う。
-- **流れ**: ベースの FastAPI（`/api/v1`、Bearer トークン、ローカルのみ）に `xam/api/routers/*` を足す。一覧は 05。XDeck の `X-Api-Token` ヘッダーや `/x/bulk` の互換は作らない（`/x/bulk` は P6 を含むため）。
+- **目的**: スクリプトから、プロファイル・ブラウザ・X 操作・予約・テンプレ・インプ通知を使う。
+- **流れ**: ベースの FastAPI（`/api/v1`、Bearer トークン、ローカルのみ）に `xpm/api/routers/*` を足す。一覧は 05。XDeck の `X-Api-Token` ヘッダーや `/x/bulk` の互換は作らない（`/x/bulk` は P6 を含むため）。
 - **受入基準**:
   - AC1: 05 の全エンドポイントが OpenAPI（`/docs`）に出る。
   - AC2: トークン無しは 401。
@@ -294,10 +185,10 @@ sequenceDiagram
 ### API-02 MCP サーバー
 
 - **目的**: MCP クライアントから、アカウント一覧・予約・ジョブ・テンプレ・インプ通知・話題落ちを使う。
-- **流れ**: ベースの `src/mcp_server/server.py` に `xam_*` ツールを足す（05 の 3 節）。書き込み・削除系のツールは説明に「利用者の確認が必要」と書き、`ToolAnnotations(destructiveHint=True)` を付ける（ベースの server.py が `mcp.server.fastmcp.FastMCP` と `mcp.types.ToolAnnotations` で同じことをしているのを確認済み）。
+- **流れ**: ベースの `src/mcp_server/server.py` に `xpm_*` ツールを足す（05 の 3 節）。書き込み・削除系のツールは説明に「利用者の確認が必要」と書き、`ToolAnnotations(destructiveHint=True)` を付ける（ベースの server.py が `mcp.server.fastmcp.FastMCP` と `mcp.types.ToolAnnotations` で同じことをしているのを確認済み）。
 - **受入基準**:
-  - AC1: MCP クライアントから `xam_list_accounts` が使える。
-  - AC2: `xam_schedule_create` で作った予約が S-11 に出る。
+  - AC1: MCP クライアントから `xpm_list_accounts` が使える。
+  - AC2: `xpm_schedule_create` で作った予約が S-11 に出る。
 
 ### SEC-05 診断ログの伏せ字化
 

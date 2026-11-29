@@ -17,7 +17,7 @@ FoxProfile v2.5.0（`src/api/app.py`、`auth.py`、`guard.py`、`mcp_http.py` �
 
 - 待ち受けは `127.0.0.1:39200`（D-15、ADM-07 で変更可。アドレスは固定）。既定 OFF。
 - **トークンは常に必須**（空にできない）。`create_app()` の後に本アプリが `LocalOnlyGuard` を必ず足す（ADM-07）。
-- 追加ルーターは `xam/api/routers/*.py`。ベースと同じ `protected` 依存で `/api/v1` に登録（B-01〜B-06 の範囲外。`app.include_router` を後から呼ぶだけ）。
+- 追加ルーターは `xpm/api/routers/*.py`。ベースと同じ `protected` 依存で `/api/v1` に登録（B-01〜B-06 の範囲外。`app.include_router` を後から呼ぶだけ）。
 - 文字は UTF-8 の JSON。時刻は ISO 8601 の UTC（`Z` 付き）。画面では JST に直す。
 - ID は整数。プロファイルは本アプリの API では `id`（整数）、ベースの API では `name`（文字列）。`GET /x/profiles/{id}` が `name` を返すので変換できる。
 - 時間のかかる処理は `202 {job_id}` か `202 {batch_id, count}` を返し、`GET /jobs/{id}`・`/jobs/batches/{id}`・SSE で追う。
@@ -104,7 +104,7 @@ class LibraryPick(BaseModel): group_id: int; count: int = 1
 | POST | `/proxy/check`, `/proxy/geo-check` | プロキシ確認（PRX-02） |
 | GET | `/mcp/setup` | MCP の設定例 |
 
-### 2.2 プロファイル・X アカウント（新、`xam/api/routers/x_profiles.py`）
+### 2.2 プロファイル・X アカウント（新、`xpm/api/routers/x_profiles.py`）
 
 | メソッド | パス | 入力 | 出力 | 機能 |
 |---|---|---|---|---|
@@ -187,7 +187,7 @@ class LibraryPick(BaseModel): group_id: int; count: int = 1
 | GET | `/random-rules/{id}/preview` | `?days=7` → `{times:[datetime]}` | SCH-10 |
 | GET/POST | `/templates` | `?q&group_id&page` / `{body, group_id?, tags[], media_ids[]}` | SCH-13, PST-17 |
 | PATCH/DELETE | `/templates/{id}` | | SCH-13 |
-| POST | `/templates/bulk-create` | `{text, split:"blank_line"\|"line", expand_spin, group_id, dry_run}` → `{created, skipped_duplicates, items_preview[]}` | SCH-14, AI-03 |
+| POST | `/templates/bulk-create` | `{text, split:"blank_line"\|"line", expand_spin, group_id, dry_run}` → `{created, skipped_duplicates, items_preview[]}` | SCH-14 |
 | POST | `/templates/bulk` | `{ids[], op:"move"\|"delete"\|"export", params}` | SCH-16 |
 | GET | `/templates/export` | `?format=zip\|json&ids&group_id` → ファイル | SCH-15 |
 | POST | `/templates/import` | multipart → `{created, skipped}` | SCH-15 |
@@ -242,21 +242,8 @@ class LibraryPick(BaseModel): group_id: int; count: int = 1
 | GET | `/analytics/hourly` | `?profile_ids&from&to&metric` | ANA-04 |
 | GET | `/analytics/followers` | `?profile_ids&from&to` | ANA-05 |
 | POST | `/analytics/refresh` | `{profile_ids[]}` → `202 BatchRef` | ANA-07 |
-| POST | `/analytics/summary` | `{profile_ids[], from, to}` → `{summary_md}` | ANA-10 |
 
-### 2.9 AI（新）
-
-| メソッド | パス | 入力 → 出力 | 機能 |
-|---|---|---|---|
-| PUT | `/ai/providers/{provider}` | `{auth_kind:"api_key"\|"env", api_key?}` → `{ok, key_hint:"…abcd"}` | AI-01 |
-| PATCH | `/ai/providers/{provider}` | `{default_model?, enabled?}` | AI-02 |
-| POST | `/ai/providers/{provider}/test` | → `{ok, error?}` | AI-01 |
-| GET | `/ai/providers/{provider}/models` | `?refresh=0\|1` → `{models:[id], cached_at}` | AI-02 |
-| POST | `/ai/generate` | `{kind, input?, theme?, count, max_chars?, tone?, hashtags?, examples?, provider?, model?}` → `{candidates[], usage}` | PST-16, AI-03, AI-05 |
-| GET/PUT | `/ai/instructions` | `{text}` | AI-04 |
-| GET | `/ai/usage` | `?month` → `{input_tokens, output_tokens, est_cost?, cap?}` | AI-06 |
-
-### 2.10 設定・システム・ログ（新）
+### 2.9 設定・システム・ログ（新）
 
 | メソッド | パス | 入力 → 出力 | 機能 |
 |---|---|---|---|
@@ -287,18 +274,18 @@ class LibraryPick(BaseModel): group_id: int; count: int = 1
 
 | ツール | 中身（REST） | annotations | 備考 |
 |---|---|---|---|
-| `xam_list_accounts(q?, group_id?, health?)` | GET `/x/profiles` | readOnly | |
-| `xam_list_groups()` | GET `/groups` | readOnly | |
-| `xam_account_refresh(profile_id)` | POST `/x/profiles/{id}/refresh-info` | `destructiveHint=False, idempotentHint=True` | |
-| `xam_post_preview(...)` | POST `/posts/preview` | readOnly | 実行前に必ず呼ぶ |
-| `xam_schedule_create(profile_id, body \| template_group_ids, run_at, mode, preview_token)` | POST `/posts` | `destructiveHint=False` | 1 アカウント 1 件。説明文に「利用者に内容を確認してから呼ぶこと」 |
-| `xam_schedule_list(mode?, status?)` | GET `/schedules` | readOnly | |
-| `xam_schedule_cancel(ids)` | POST `/schedules/cancel` | `destructiveHint=True` | |
-| `xam_job_status(job_id)` / `xam_job_list(...)` | GET `/jobs/{id}` / `/jobs` | readOnly | |
-| `xam_templates_list(q?, group_id?)` | GET `/templates` | readOnly | |
-| `xam_templates_add(body, group_id)` | POST `/templates` | `destructiveHint=False` | |
-| `xam_imp_alert_create(url, threshold)` / `xam_imp_alert_list()` | `/monitor/imp-alerts` | 作成 `destructiveHint=False` / 一覧 readOnly | |
-| `xam_trend_check(urls, query?, checker_profile_id)` | POST `/monitor/trend-check` | `readOnlyHint=True, openWorldHint=True` | |
-| `xam_shadowban_check(target_handle, checker_profile_id?)` | POST `/monitor/shadowban` | `readOnlyHint=True, openWorldHint=True` | |
+| `xpm_list_accounts(q?, group_id?, health?)` | GET `/x/profiles` | readOnly | |
+| `xpm_list_groups()` | GET `/groups` | readOnly | |
+| `xpm_account_refresh(profile_id)` | POST `/x/profiles/{id}/refresh-info` | `destructiveHint=False, idempotentHint=True` | |
+| `xpm_post_preview(...)` | POST `/posts/preview` | readOnly | 実行前に必ず呼ぶ |
+| `xpm_schedule_create(profile_id, body \| template_group_ids, run_at, mode, preview_token)` | POST `/posts` | `destructiveHint=False` | 1 アカウント 1 件。説明文に「利用者に内容を確認してから呼ぶこと」 |
+| `xpm_schedule_list(mode?, status?)` | GET `/schedules` | readOnly | |
+| `xpm_schedule_cancel(ids)` | POST `/schedules/cancel` | `destructiveHint=True` | |
+| `xpm_job_status(job_id)` / `xpm_job_list(...)` | GET `/jobs/{id}` / `/jobs` | readOnly | |
+| `xpm_templates_list(q?, group_id?)` | GET `/templates` | readOnly | |
+| `xpm_templates_add(body, group_id)` | POST `/templates` | `destructiveHint=False` | |
+| `xpm_imp_alert_create(url, threshold)` / `xpm_imp_alert_list()` | `/monitor/imp-alerts` | 作成 `destructiveHint=False` / 一覧 readOnly | |
+| `xpm_trend_check(urls, query?, checker_profile_id)` | POST `/monitor/trend-check` | `readOnlyHint=True, openWorldHint=True` | |
+| `xpm_shadowban_check(target_handle, checker_profile_id?)` | POST `/monitor/shadowban` | `readOnlyHint=True, openWorldHint=True` | |
 
-MCP からは、プロキシのパスワード・Cookie・auth_token・AI キーを取れない（そういうツールを作らない。ベースの `export_cookies` は残るので、06 の 1 節で「MCP を使うときは信頼できるクライアントだけ」と注意を書く）。
+MCP からは、プロキシのパスワード・Cookie・auth_token・X のパスワード・TOTP を取れない（そういうツールを作らない。ベースの `export_cookies` は残るので、06 の 1 節で「MCP を使うときは信頼できるクライアントだけ」と注意を書く）。

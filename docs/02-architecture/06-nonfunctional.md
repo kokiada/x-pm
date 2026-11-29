@@ -9,8 +9,8 @@
 | もの | どこにある | 守り方 |
 |---|---|---|
 | X のセッション（Cookie、auth_token） | プロファイルのフォルダ（`cookies.sqlite`）、`secrets` | 停止中は暗号化（01 の 4.4）、DB 内は AES-256-GCM（01 の 4 節） |
-| プロキシの認証情報 | `secrets` | 同上。ブラウザへは起動時に子プロセスの引数でなく環境変数・一時ファイル経由で渡す（推測: ベースは `proxy_str` を引数で渡す。B-02 の「参照文字列 `xamproxy:<id>` → runner 側で復号」に置き換え、プロセス一覧に平文を出さない） |
-| AI キー、Discord Webhook、API トークン | `secrets` | 同上。画面は下 4 文字だけ |
+| プロキシの認証情報 | `secrets` | 同上。ブラウザへは起動時に子プロセスの引数でなく環境変数・一時ファイル経由で渡す（推測: ベースは `proxy_str` を引数で渡す。B-02 の「参照文字列 `xpmproxy:<id>` → runner 側で復号」に置き換え、プロセス一覧に平文を出さない） |
+| Discord Webhook、API トークン、X のパスワード・TOTP | `secrets` | 同上。画面は下 4 文字だけ（パスワードは出さない） |
 | 鍵（DEK） | `keystore.bin`（DPAPI CurrentUser で包む） | 同じ Windows ユーザーでしか開けない。PC を他人と共有する場合の保護にはならない（受け入れるリスクとして明記） |
 
 ### 1.2 考える攻撃と対策
@@ -24,7 +24,7 @@
 | ログ・書き出しからの漏れ | `Redactor`（SEC-05）を書く時と出す時の 2 回 |
 | バックアップファイルの持ち出し | パスフレーズで暗号化（5 節） |
 | MCP クライアントへの漏れ | 秘密を返すツールを足さない。ベースの `export_cookies` は残るので「信頼できるクライアントだけ」と設定画面に注意 |
-| 外への勝手な送信 | 送信先の許可リスト（SEC-01）: x.com・twimg.com・t.co など X 側、プロキシ確認先、Camoufox の取得元（GitHub）、AI（設定したときだけ）、Discord（設定したときだけ）。テレメトリは無い |
+| 外への勝手な送信 | 送信先の許可リスト（SEC-01）: x.com・twimg.com・t.co など X 側、プロキシ確認先、Camoufox の取得元（GitHub）、Discord（設定したときだけ）。テレメトリは無い。AI 事業者への送信は無い（Q-04） |
 
 ### 1.3 X に対する安全（アカウントを守る）
 
@@ -34,7 +34,7 @@
 
 ## 2. ログ
 
-- 形式: JSON Lines、1 日 1 ファイル、`%LOCALAPPDATA%\XAM\logs\xam-YYYY-MM-DD.jsonl`。項目 `ts`（UTC）、`level`、`kind`（app / job / xdriver / api / runner / ui）、`msg`、`job_id?`、`profile_id?`、`code?`、`extra{}`。
+- 形式: JSON Lines、1 日 1 ファイル、`%LOCALAPPDATA%\x-pm\logs\x-pm-YYYY-MM-DD.jsonl`。項目 `ts`（UTC）、`level`、`kind`（app / job / xdriver / api / runner / ui）、`msg`、`job_id?`、`profile_id?`、`code?`、`extra{}`。
 - ベースのログ（`LOG_DIR`、runner の stdout/stderr）は `logs\base\` にまとめる（`LOG_DIR` を環境変数で向ける。B-06）。
 - レベル既定 INFO。DEBUG は設定で 24 時間だけ ON（自動で戻る）。
 - 保持: 30 日（01 の 7 節）。合計 500 MB を超えたら古い順に消す。
@@ -59,19 +59,19 @@
 ## 4. Windows の個人用ビルド（PLT-01）
 
 - **形**: PyInstaller の one-folder（推測: Flet と Playwright の同梱可否を P4 の最初に確かめる。駄目なら「埋め込み用 Python（python.org の embeddable）＋ `run.bat`」に切り替える）。インストーラ・コード署名・自動更新は作らない（P5）。
-- **中身**: `XAM\XAM.exe`、Python 本体とライブラリ、`src\`（ベース）、`xam\`、`registry\`（セレクタ台帳）、`NOTICE.md`、`LICENSES\`。
+- **中身**: `x-pm\x-pm.exe`、Python 本体とライブラリ、`src\`（ベース）、`xpm\`、`registry\`（セレクタ台帳）、`NOTICE.md`、`LICENSES\`。
 - **ブラウザ本体**: 同梱しない。初回起動で `camoufox fetch` 相当を実行して `%LOCALAPPDATA%` の Camoufox の置き場に取得（camoufox 0.5.9 の `browser-pin.json` が固定する版: `v158.0.1-beta.41`、取得元 GitHub の `daijro/camoufox`）。Playwright の Firefox は不要（Camoufox が自前の Firefox を使う）。
-- **データ**: `%LOCALAPPDATA%\XAM`（`XAM_HOME` で変更可、PRF-34）。プログラムのフォルダには書かない。
-- **作り方**（開発者の PC で）: `python -m venv .venv` → `pip install -r requirements.txt` → `pyinstaller xam.spec` → `dist\XAM\` をコピー。`dist` は消えてもよい出力（作り直せる）。
+- **データ**: `%LOCALAPPDATA%\x-pm`（`XPM_HOME` で変更可、PRF-34）。プログラムのフォルダには書かない。
+- **作り方**（開発者の PC で）: `python -m venv .venv` → `pip install -r requirements.txt` → `pyinstaller xpm.spec` → `dist\x-pm\` をコピー。`dist` は消えてもよい出力（作り直せる）。
 - **更新**: `git pull` → 作り直す → 古いフォルダと入れ替え。DB の形は起動時にマイグレーション（01 の 6 節）。更新の前に自動でバックアップ（5 節）。
 - **Windows Defender**: 署名なしの exe は SmartScreen の警告が出る（推測）。個人用なので「詳細情報 → 実行」で進む手順を README に書く。
 
 ## 5. バックアップと復元
 
-- **対象**: `xam.db`（SQLite の `VACUUM INTO` で一貫したコピー）、`keystore.bin` の中身（DEK）、プロファイルのフォルダ（停止中のもの。起動中は飛ばして一覧に出す）、`media\`、`extensions\`、`registry\` の上書き分、設定。ログは含めない。
-- **形式**: `xam-backup-YYYYMMDD-HHMM.xambak` = ZIP を AES-256-GCM で暗号化。鍵はパスフレーズから scrypt（N=2^17, r=8, p=1）で作る。DEK は DPAPI ではなくこのパスフレーズで包み直して入れる（別の PC・別のユーザーでも戻せるように）。
+- **対象**: `xpm.sqlite3`（SQLite の `VACUUM INTO` で一貫したコピー）、`keystore.bin` の中身（DEK）、プロファイルのフォルダ（停止中のもの。起動中は飛ばして一覧に出す）、`media\`、`extensions\`、`registry\` の上書き分、設定。ログは含めない。
+- **形式**: `x-pm-backup-YYYYMMDD-HHMM.xpmbak` = ZIP を AES-256-GCM で暗号化。鍵はパスフレーズから scrypt（N=2^17, r=8, p=1）で作る。DEK は DPAPI ではなくこのパスフレーズで包み直して入れる（別の PC・別のユーザーでも戻せるように）。
 - **自動**: `backup.auto_days`（既定 0 = しない）、`backup.keep`（既定 7 世代）。自動のときはパスフレーズを「バックアップ用」として `secrets` に保存する（DPAPI で守られる。別 PC で戻すにはパスフレーズを覚えておく必要があると画面で説明）。
-- **復元**: UI だけ（API は 403）。アプリの自動処理を全部止める → 今の状態を退避（`XAM_HOME\pre-restore-…`）→ 展開 → DEK を DPAPI で包み直す → マイグレーション → 再起動。
+- **復元**: UI だけ（API は 403）。アプリの自動処理を全部止める → 今の状態を退避（`XPM_HOME\pre-restore-…`）→ 展開 → DEK を DPAPI で包み直す → マイグレーション → 再起動。
 - **受け入れ**: 別の Windows ユーザーで復元して、Cookie が使えて X にログイン済みで開ける（07 の E2E）。
 
 ## 6. 上流の追従（FoxProfile・Camoufox）
@@ -112,7 +112,7 @@
 
 ## 7. ライセンス
 
-- **自分のコード（`xam/`）**: 個人用で配布しないので、ライセンスの表示義務は実質ない。将来人に渡すときに困らないよう、ファイルの先頭に著作権表示だけ書く（推測: 渡すことになったら MIT を想定）。
+- **自分のコード（`xpm/`）**: 個人用で配布しないので、ライセンスの表示義務は実質ない。将来人に渡すときに困らないよう、ファイルの先頭に著作権表示だけ書く（推測: 渡すことになったら MIT を想定）。
 - **FoxProfile（MIT）**: `LICENSE` と著作権表示を残す。改変（B-01〜B-06）は自由。
 - **Camoufox ブラウザ（MPL-2.0）**: ファイル単位のコピーレフト。**本体を改変しない**（D-14）ので、公開の義務は生じない。配布しない個人利用では、改変しても公開義務は無い（推測: MPL-2.0 の義務は「配布」に伴う。念のため改変しない方針を続ける）。
 - **camoufox ランチャー（MIT）、Playwright・Flet・aiohttp（Apache-2.0）ほか**: 表示を `NOTICE.md` と `LICENSES\` にまとめる。

@@ -4,7 +4,17 @@
 対象: FoxProfile v2.5.0（commit c0c4806d、MIT）のフォーク ＋ Camoufox（PyPI camoufox 0.5.9）  
 関連: [../gap-analysis.md](../gap-analysis.md)、[../architecture.md](../architecture.md)、[../wbs.md](../wbs.md)
 
-アプリ名は未定のため、本書では **「本アプリ（仮称 XAM）」**、Python パッケージ名を `xam` とする。名称・ロゴ・文言・画面デザインは XDeck のものを使わない。
+アプリ名は **x-pm**（Koki 決定、2026-11-29）。名称・ロゴ・文言・画面デザインは XDeck のものを使わない。
+
+識別子の表記は次のとおり。**表示名と、ハイフンが使えるパスは `x-pm`。Python のパッケージ名などハイフンが使えない識別子だけ `xpm`。**
+
+| 用途 | 形 | 例 |
+|---|---|---|
+| 表示名（画面のタイトル、文書での呼称） | `x-pm` | ウィンドウタイトル |
+| データフォルダ・exe・レジストリ・ミューテックス | `x-pm` | `%LOCALAPPDATA%\x-pm`、`x-pm.exe`、`HKCU\Software\x-pm`、`Global\x-pm-<SID>` |
+| Python パッケージ・モジュール・クラス | `xpm` | `python -m xpm`、`xpm/`、`XpmContainer` |
+| 環境変数・MCP ツール・内部プレフィックス | `xpm` | `XPM_HOME`、`XPM_HOOKS`、`xpm_list_accounts`、`xpmproxy:<id>` |
+| バックアップ拡張子・鍵ファイルの識別子 | `xpm` | `.xpmbak`、keystore のマジック `XPMK` |
 
 ## 0. この設計書の読み方
 
@@ -30,8 +40,14 @@
 2. **P6（ToS リスクの高い自動化）は作らない。** 自動リプ、一括 DM・ウェルカム DM、同内容の複数アカウント投稿、被アクション、URL 一括反応、一括フォロー系、一括パスワード変更。設計にも入れない（本節の注記のみ）。
 3. **エンジンは Camoufox を既定**にし、エンジン抽象は残す。Chrome エンジンへ切り替える前に Koki に相談する（P0 の実測→判断ゲートで Koki にエスカレーション）。
 4. 実装はしない。**詳細設計だけ**を作る（[pt310u]）。
+5. **アプリ名は x-pm。** 識別子の表記は本文冒頭（ハイフンが使えない場所だけ `xpm`）。
+6. **SCH-09（指定アカウントのメディア付き投稿）は作る。既定 ON。** 初回だけ著作権・X 規約の注意を出し、同意を取る（Q-02）。
+7. **AI 機能は作らない。** AI-01〜07、PST-16、ANA-10 は対象外（Q-04）。
+8. **X のパスワードと 2FA（TOTP）シークレットは保存する**（AES-256-GCM、DPAPI で包んだ鍵。01 の 4 節と同じ仕組み）。セッション切れ時は、保存した資格情報で自動再ログインする。CAPTCHA・本人確認が出たら止めて人に渡す（Q-05）。
+9. **P0 の実測と E2E は、Koki が用意するテスト用アカウント 2〜3 個とプロキシを使う**（Q-06）。
+10. **P0 判断ゲートの目安**は、7 日間で再ログイン ≤1、CAPTCHA ≤1、投稿成功率 ≥95%（Q-07）。ペースの既定（同じアカウントの投稿は 60〜180 秒、1 日 30 件まで等）はそのまま採用（Q-08）。既定エンジンは Camoufox のまま、Chrome への切替は事前に相談（Q-03、D-05）。
 
-### 1.2 対象の機能（138 件）
+### 1.2 対象の機能（130 件）
 
 | フェーズ | 件数 | 機能ID |
 |---|---|---|
@@ -39,7 +55,7 @@
 | P1 アカウント管理 | 47 | PLT-11, PLT-12, PRF-01〜08, PRF-10〜24, PRF-26〜33, PRF-35, UI-01〜03, UI-11, UI-12, PRX-01〜07, PRX-10 |
 | P2 投稿・予約 | 35 | PST-02〜11, PST-13〜15, PST-17, SCH-01〜17, SCH-20, ACT-05, ACT-06, SEC-10 |
 | P3 検索・監視・分析 | 28 | SRC-01〜04, SRC-07, SRC-08, MON-01〜11, ANA-01〜07, ACT-04, ACT-09, UI-14, ADM-06 |
-| P4 AI・API・設定・仕上げ | 25 | PLT-01, UI-04〜10, UI-13, PST-16, ANA-10, AI-01〜06, PRX-08, ADM-01, ADM-03, ADM-07, ADM-08, API-01, API-02, SEC-05 |
+| P4 API・設定・仕上げ | 17 | PLT-01, UI-04〜10, UI-13, PRX-08, ADM-01, ADM-03, ADM-07, ADM-08, API-01, API-02, SEC-05 |
 
 個人版での読み替え（元の機能から意図的に変えた点）:
 
@@ -48,11 +64,11 @@
 - **UI-05（X ページ内の操作バー）**: X のページに DOM を差し込むと Camoufox の隠蔽方針とぶつかる。そのため、アプリ側に「**コンパニオンバー**」を置く（表示中のタブの URL に合わせて操作を出す）。中身は P6 の項目を除いたもの。
 - **SCH-01 / SCH-02 / PST-09 / PST-10**: 予約やテンプレ投稿は **1 つの投稿 = 1 アカウント**を単位にする。複数アカウントへ同じ本文を配る機能（PST-01）は作らない。同じテンプレ文を別アカウントで短時間に使わないガード（4.5 節）を入れる。
 - **ACT-05 / ACT-06**: 一括操作（P6）の共通パラメータと進み具合パネルは、本アプリでは**ジョブ全般**（フォロワー一括取得、予約実行、検索、判定など）の共通パラメータと進捗パネルとして作る。
-- **SEC-01**: サーバーが無いので「X のパスワード・閲覧内容・DM を外に出さない」がそのまま成り立つ。例外は AI 機能で、入力した文面が AI 事業者に送られる（画面で明示）。
+- **SEC-01**: サーバーが無いので「X のパスワード・閲覧内容・DM を外に出さない」がそのまま成り立つ。外に出る例外は、利用者が設定した Discord 通知と、IP 確認・Camoufox の取得だけ。
 
-### 1.3 対象外（103 件）
+### 1.3 対象外（111 件）
 
-一覧と理由は [08-traceability.md](08-traceability.md) の「対象外」。内訳は P5 製品化 73 件、P6 ToS 高リスク 19 件、P7 別ライン 11 件（Mac・iOS・アフィリエイト）。
+一覧と理由は [08-traceability.md](08-traceability.md) の「対象外」。内訳は P5 製品化 72 件、P6 ToS 高リスク 19 件、P7 別ライン 11 件（Mac・iOS・アフィリエイト）、除外（AI を作らない）9 件。
 
 > **P6 についての注記**: P6 の機能は設計に含めない。X の自動化ルールに触れうるため（[../wbs.md](../wbs.md) 第4節）。X 操作層（02）は「1 アカウント・ユーザーが起動した操作・保守的なペース」を前提に作るので、将来 P6 を足す場合は 02 の 6 節（ペース）と 1.3.1 の規約確認をやり直す必要がある。
 
@@ -62,14 +78,13 @@
 flowchart LR
   K([Koki / PC の利用者])
   subgraph PC["Windows 10/11 の PC"]
-    APP["本アプリ XAM<br/>（Flet UI + コア + スケジューラ + REST/MCP）"]
+    APP["x-pm<br/>（Flet UI + コア + スケジューラ + REST/MCP）"]
     BR["プロファイル別ブラウザ<br/>Camoufox（既定）/ Chrome（任意）"]
     DB[("SQLite + 暗号化鍵<br/>（DPAPI）")]
     FS[("プロファイルデータ<br/>camoufox_data/&lt;名前&gt;/")]
   end
   X["x.com（Web）"]
   PX["プロキシ事業者"]
-  AI["AI 事業者<br/>Anthropic / OpenAI"]
   DS["Discord webhook"]
   IP["IP 確認サービス<br/>（Cloudflare / ipinfo / ip-api）"]
   MC["MCP クライアント<br/>（任意）"]
@@ -80,35 +95,34 @@ flowchart LR
   BR <--> FS
   BR -->|HTTPS| PX -->|HTTPS| X
   APP -->|出口 IP 確認| IP
-  APP -->|文面生成（任意）| AI
   APP -->|通知（任意）| DS
   MC -->|127.0.0.1 のみ| APP
 ```
 
-外に出るのは、X への通信（プロキシ経由）、IP 確認、AI、Discord だけ。本アプリ独自のサーバーは無い。
+外に出るのは、X への通信（プロキシ経由）、IP 確認、Discord（設定したときだけ）だけ。本アプリ独自のサーバーは無い。
 
 ## 3. コンポーネント図
 
 ```mermaid
 flowchart TB
-  subgraph Main["メインプロセス（python -m xam）"]
-    UI["Flet UI<br/>src/ui（ベース）＋ xam/ui（追加画面）"]
-    API["FastAPI /api/v1<br/>src/api（ベース）＋ xam/api（追加ルーター）"]
-    MCP["MCP /mcp<br/>src/mcp_server（ベース）＋ xam/mcp（追加ツール）"]
-    SVC["サービス層<br/>src/services（ベース）＋ xam/services"]
-    REPO["リポジトリ（SQLite）<br/>xam/db"]
-    SCH["スケジューラ／ジョブキュー<br/>xam/jobs"]
-    ORC["X 操作オーケストレータ<br/>xam/xdriver/client.py"]
-    NTF["通知<br/>xam/notify（トースト・OS・Discord）"]
-    TRAY["トレイ・自動起動・スリープ抑止<br/>xam/platform/windows"]
-    KS["鍵管理（DPAPI＋AES-GCM）<br/>xam/security"]
+  subgraph Main["メインプロセス（python -m xpm）"]
+    UI["Flet UI<br/>src/ui（ベース）＋ xpm/ui（追加画面）"]
+    API["FastAPI /api/v1<br/>src/api（ベース）＋ xpm/api（追加ルーター）"]
+    MCP["MCP /mcp<br/>src/mcp_server（ベース）＋ xpm/mcp（追加ツール）"]
+    SVC["サービス層<br/>src/services（ベース）＋ xpm/services"]
+    REPO["リポジトリ（SQLite）<br/>xpm/db"]
+    SCH["スケジューラ／ジョブキュー<br/>xpm/jobs"]
+    ORC["X 操作オーケストレータ<br/>xpm/xdriver/client.py"]
+    NTF["通知<br/>xpm/notify（トースト・OS・Discord）"]
+    TRAY["トレイ・自動起動・スリープ抑止<br/>xpm/platform/windows"]
+    KS["鍵管理（DPAPI＋AES-GCM）<br/>xpm/security"]
     BL["BrowserLauncher（ベース）<br/>src/services/browser/launcher.py"]
   end
   subgraph Runner["ブラウザ子プロセス（プロファイルごと）"]
-    RUN["runner.py（ベース）＋ 起動フック<br/>xam/runner_hooks.py"]
+    RUN["runner.py（ベース）＋ 起動フック<br/>xpm/runner_hooks.py"]
     PC["PageController（ベース）<br/>control.py"]
-    XA["X アクション層<br/>xam/xdriver/actions/*"]
-    ENG["エンジンアダプタ<br/>xam/xdriver/engine.py"]
+    XA["X アクション層<br/>xpm/xdriver/actions/*"]
+    ENG["エンジンアダプタ<br/>xpm/xdriver/engine.py"]
     PW["Playwright（Camoufox=Juggler / Chrome=CDP）"]
   end
   UI --> SVC
@@ -129,14 +143,14 @@ flowchart TB
 要点:
 
 - **X の操作は、ブラウザ子プロセスの中で動かす。** ベースの `PageController.dispatch()` に、`x.` で始まる高水準アクション（`x.post`、`x.read_profile` など）を登録する。メインプロセスはベースの制御チャネル（`BrowserLauncher.control(name, action, params)`、ループバック HTTP、トークン認証）で呼ぶだけ。Playwright のオブジェクトをプロセス間で渡さずに済む。
-- メインプロセスのサービス層は、ベースの `Container`（`src/core/container.py`）を継承した `XamContainer` で組み立てる。ベースの UI・API・MCP は `IProfileManager` などのプロトコル（`src/interfaces/protocols.py`）越しに動くので、DB 版の実装に差し替えても動く。
+- メインプロセスのサービス層は、ベースの `Container`（`src/core/container.py`）を継承した `XpmContainer` で組み立てる。ベースの UI・API・MCP は `IProfileManager` などのプロトコル（`src/interfaces/protocols.py`）越しに動くので、DB 版の実装に差し替えても動く。
 
 ## 4. プロセスモデル
 
 ### 4.1 プロセスとスレッド
 
 ```
-python -m xam  （1 つのメインプロセス）
+python -m xpm  （1 つのメインプロセス）
  ├─ メインスレッド: Flet UI（ウィンドウを閉じてもプロセスは残り、トレイに常駐）
  ├─ API スレッド: uvicorn（ベースの APIServer と同じ方式。127.0.0.1:既定 8000 → 個人版既定 39200）
  ├─ ジョブスレッド: asyncio ループ（スケジューラ・ワーカー・監視）
@@ -148,8 +162,8 @@ python -m xam  （1 つのメインプロセス）
        127.0.0.1:<乱数ポート> の制御サーバ（aiohttp、ヘッダ X-Control-Token）
 ```
 
-- ベースの `src/main.py` は「API をスレッドで起動 → Flet UI を実行 → UI 終了で API 停止」。本アプリでは `xam/__main__.py` で同じ順に組み立て、UI を閉じたらプロセスを終わらせず**トレイに残す**（PLT-12）。終了はトレイメニューの「終了」だけ。
-- 二重起動は名前付きミューテックス（`Global\XAM-<ユーザーSID>`、推測: ctypes で CreateMutexW）で防ぐ。2 つ目は既存ウィンドウを前に出して終わる。
+- ベースの `src/main.py` は「API をスレッドで起動 → Flet UI を実行 → UI 終了で API 停止」。本アプリでは `xpm/__main__.py` で同じ順に組み立て、UI を閉じたらプロセスを終わらせず**トレイに残す**（PLT-12）。終了はトレイメニューの「終了」だけ。
+- 二重起動は名前付きミューテックス（`Global\x-pm-<ユーザーSID>`、推測: ctypes で CreateMutexW）で防ぐ。2 つ目は既存ウィンドウを前に出して終わる。
 
 ### 4.2 ブラウザの起動の種類
 
@@ -167,28 +181,28 @@ python -m xam  （1 つのメインプロセス）
 
 ## 5. フォークのディレクトリ構成
 
-ベースのファイルはできるだけ触らない。追加コードは `xam/` に置く。
+ベースのファイルはできるだけ触らない。追加コードは `xpm/` に置く。
 
 ```
-xam-app/                        ← FoxProfile のフォーク（リポジトリ名は仮）
+x-pm/                        ← FoxProfile のフォーク（リポジトリ名は x-pm）
 ├─ LICENSE                      ← FoxProfile の MIT（著作権表示を残す）
 ├─ NOTICE.md                    ← 新設: 第三者ライセンス一覧（Camoufox MPL-2.0 ほか）
 ├─ README.md                    ← 自製品用に書き換え
 ├─ requirements.txt             ← ベース＋追加（cryptography, pywin32 or ctypes, pystray, pillow, httpx …）
-├─ run.bat                      ← 新設: venv で python -m xam
+├─ run.bat                      ← 新設: venv で python -m xpm
 ├─ src/                         ← ベース（FoxProfile）。改変は 5.3 の一覧だけ
 │  ├─ api/ core/ interfaces/ mcp_server/ models/ services/ ui/ utils/ web/
-│  └─ main.py                   ← 使わない（xam/__main__.py が代わり）
+│  └─ main.py                   ← 使わない（xpm/__main__.py が代わり）
 ├─ chrome_engine/               ← ベース（任意のエンジン）
-├─ xam/                         ← 追加コード
+├─ xpm/                         ← 追加コード
 │  ├─ __main__.py               ← 起動（単一インスタンス、Container、API、UI、トレイ、スケジューラ）
-│  ├─ container.py              ← XamContainer(Container)
-│  ├─ config.py                 ← XAM_* の設定と既定値
+│  ├─ container.py              ← XpmContainer(Container)
+│  ├─ config.py                 ← XPM_* の設定と既定値
 │  ├─ db/                       ← SQLite 接続、リポジトリ、migrations/0001_init.sql …
 │  ├─ security/                 ← keystore.py（DPAPI）、crypto.py（AES-GCM）、redact.py
 │  ├─ services/                 ← profiles.py（IProfileManager の DB 実装）、groups.py、proxies.py、
 │  │                               posts.py、schedules.py、templates.py、media.py、searches.py、
-│  │                               monitor.py、analytics.py、ai.py、settings.py、backup.py
+│  │                               monitor.py、analytics.py、settings.py、backup.py
 │  ├─ jobs/                     ← scheduler.py、worker.py、types/*.py（ジョブ種別ごと）、pacing.py
 │  ├─ xdriver/                  ← client.py（メイン側）、actions/*.py（runner 側）、engine.py、
 │  │                               registry/（セレクタ台帳 YAML）、detect.py、health.py、internal.py
@@ -207,20 +221,20 @@ xam-app/                        ← FoxProfile のフォーク（リポジトリ
 
 | 拡張点 | ベースの場所 | 使い方 |
 |---|---|---|
-| サービスの差し替え | `src/core/container.py` の `Container`（`profile_manager` などのプロパティ） | `XamContainer` で `profile_manager` を DB 版に差し替え、`x_client`、`scheduler` などを追加 |
+| サービスの差し替え | `src/core/container.py` の `Container`（`profile_manager` などのプロパティ） | `XpmContainer` で `profile_manager` を DB 版に差し替え、`x_client`、`scheduler` などを追加 |
 | プロトコル | `src/interfaces/protocols.py`（`IProfileManager`、`IBrowserLauncher`、`IProxyService`） | DB 版の `ProfileManager` はこのプロトコルを満たす |
-| REST | `src/api/app.py` の `create_app(container)`（`/api/v1` に router を include、Bearer、`LocalOnlyGuard`） | `xam/api/app.py` で `create_app()` の結果に追加ルーターを include |
-| MCP | `src/mcp_server/server.py`（FastMCP、REST を呼ぶ薄い層） | 同じ方式で `xam/mcp/tools.py` を登録 |
+| REST | `src/api/app.py` の `create_app(container)`（`/api/v1` に router を include、Bearer、`LocalOnlyGuard`） | `xpm/api/app.py` で `create_app()` の結果に追加ルーターを include |
+| MCP | `src/mcp_server/server.py`（FastMCP、REST を呼ぶ薄い層） | 同じ方式で `xpm/mcp/tools.py` を登録 |
 | ページ操作 | `src/services/browser/control.py` の `PageController.ACTIONS` と `dispatch()` | `x.*` アクションを登録できるようにする（B-01） |
 | 起動設定 | `src/services/browser/runner.py` の `run_browser()` の `launch_config` | 起動直前にフックを呼ぶ（B-03） |
 | 文字列 | `src/core/strings.py` の `STRINGS`（en / vi） | `ja` を追加。既定言語は `FOXPROFILE_LANG=ja` |
-| イベント | `src/core/events.py` の `EventBus`（引数なし通知） | そのまま使い、詳細は `xam` 側の型付きイベントバスで流す |
+| イベント | `src/core/events.py` の `EventBus`（引数なし通知） | そのまま使い、詳細は `xpm` 側の型付きイベントバスで流す |
 
 ### 5.2 データの置き場（既定）
 
 ```
-%LOCALAPPDATA%\XAM\                ← XAM_HOME（PRF-34 で変更可）
-├─ xam.sqlite3                      ← アプリの DB（01）
+%LOCALAPPDATA%\x-pm\                ← XPM_HOME（PRF-34 で変更可）
+├─ xpm.sqlite3                      ← アプリの DB（01）
 ├─ keystore.bin                     ← DPAPI で包んだデータ鍵（01 の 4 節）
 ├─ profiles.json                    ← ベース互換のミラー（DB が正）
 ├─ camoufox_data\<プロファイル名>\  ← ベースと同じ（FOXPROFILE_DATA_DIR）
@@ -231,7 +245,7 @@ xam-app/                        ← FoxProfile のフォーク（リポジトリ
 └─ logs\                            ← app.log（ローテーション）、jobs\
 ```
 
-ベースは作業ディレクトリ基準の相対パス（`profiles.json`、`camoufox_data`）。本アプリは起動時に `os.chdir(XAM_HOME)` してから環境変数 `FOXPROFILE_DATA_DIR` などを設定する。runner は `os.getcwd()` 基準でデータを探すので、これで揃う（`runner.py` の `profile_dir = os.path.join(os.getcwd(), DATA_DIR, profile_name)`）。
+ベースは作業ディレクトリ基準の相対パス（`profiles.json`、`camoufox_data`）。本アプリは起動時に `os.chdir(XPM_HOME)` してから環境変数 `FOXPROFILE_DATA_DIR` などを設定する。runner は `os.getcwd()` 基準でデータを探すので、これで揃う（`runner.py` の `profile_dir = os.path.join(os.getcwd(), DATA_DIR, profile_name)`）。
 
 ### 5.3 ベース改変の一覧（最小にする）
 
@@ -239,7 +253,7 @@ xam-app/                        ← FoxProfile のフォーク（リポジトリ
 |---|---|---|---|
 | B-01 | `src/services/browser/control.py` | `PageController` にアクション登録の口（`register_actions(prefix, obj)`）を足し、`dispatch()` が登録済みの `x.*` も呼べるようにする | X アクションを子プロセス内で動かす |
 | B-02 | `src/services/browser/process.py` | `spawn_browser(profile, env_overrides=None)` | 裏起動だけヘッドレスにする |
-| B-03 | `src/services/browser/runner.py` | `launch_config` を作った直後に `xam.runner_hooks.extend(profile_dir, launch_config)` を呼ぶ（環境変数 `XAM_HOOKS=1` のときだけ） | アドオン、prefs、uBO の除外、画像ブロック、制御アクション登録 |
+| B-03 | `src/services/browser/runner.py` | `launch_config` を作った直後に `xpm.runner_hooks.extend(profile_dir, launch_config)` を呼ぶ（環境変数 `XPM_HOOKS=1` のときだけ） | アドオン、prefs、uBO の除外、画像ブロック、制御アクション登録 |
 | B-04 | `src/core/strings.py` | `ja` 辞書の取り込み | 日本語 UI |
 | B-05 | `src/services/browser/launcher.py` | 起動の種類（表示/裏）を受け取り、表示起動だけを `running_count` に数える | PRF-29 |
 | B-06 | `src/core/config.py` | 既定ポートと既定言語を環境変数で上書き（コード変更なし、`.env` で対応できるなら改変しない） | — |
@@ -260,7 +274,7 @@ sequenceDiagram
   W->>W: プロファイルAのロック取得・ペース確認
   W->>O: publish(post_id)
   O->>L: 起動中か？ なければ裏起動（ヘッドレス）
-  L->>R: spawn（XAM_HOOKS=1, HEADLESS=true）
+  L->>R: spawn（XPM_HOOKS=1, HEADLESS=true）
   R-->>L: CONTROL:port:token / BROWSER_STARTED
   O->>R: POST /action {action:"x.health_probe"}
   R->>X: ホームを開いて状態判定
@@ -297,16 +311,24 @@ sequenceDiagram
 | D-18 | 2026-11-29 | このアプリの予約は起動中だけ動く。過ぎた予約は 6 時間まで実行、以降は期限切れ | 設計 | 確実に出したいものは X の予約を案内。04 の 6 節 |
 | D-19 | 2026-11-29 | 送信後に成功を確かめられない投稿（UNCONFIRMED）は再試行せず、照合ジョブで確かめる | 設計 | 二重投稿を避ける。02 の 8 節、04 の 9 節 |
 | D-20 | 2026-11-29 | 拡張機能は Firefox アドオン（展開済みフォルダ）に読み替え。Chrome 拡張は Chrome エンジン採用時だけ | 設計 | camoufox 0.5.9 の `addons` は manifest.json 付きのフォルダを要求（確認済み）。PRX-08 |
+| D-21 | 2026-11-29 | アプリ名は x-pm。ハイフンが使えない識別子（Python パッケージ等）は `xpm` | Koki | Q-01 解決。[pt317u] |
+| D-22 | 2026-11-29 | SCH-09 は作る。既定 ON。初回のみ著作権・X 規約の注意と同意 | Koki | Q-02 |
+| D-23 | 2026-11-29 | 既定エンジンは Camoufox。Chrome への切替は事前に Koki へ相談（変更なし） | Koki | Q-03、D-05 |
+| D-24 | 2026-11-29 | AI 機能は作らない（AI-01〜07、PST-16、ANA-10 は対象外） | Koki | Q-04 |
+| D-25 | 2026-11-29 | X のパスワードと TOTP シークレットを保存し、セッション切れ時は自動再ログインする。CAPTCHA・本人確認は止めて人に渡す | Koki | Q-05 |
+| D-26 | 2026-11-29 | P0 実測と E2E 用に、Koki がテスト用 X アカウント 2〜3 個とプロキシを用意できる | Koki | Q-06 |
+| D-27 | 2026-11-29 | P0 ゲートの目安: 7 日間で再ログイン ≤1、CAPTCHA ≤1、投稿成功率 ≥95% | Koki | Q-07 |
+| D-28 | 2026-11-29 | ペースの既定（同じアカウントの投稿 60〜180 秒、1 日 30 件まで等）を採用 | Koki | Q-08、02 の 6 節 |
 
-## 8. 未決事項（Koki に確認）
+## 8. 確認事項（Q-01〜Q-08 は 2026-11-29 に解決）
 
 | # | 内容 | 既定の扱い |
 |---|---|---|
-| Q-01 | アプリ名 | 仮称 XAM のまま設計 |
-| Q-02 | SCH-09 の「指定アカウントのメディア付き投稿を自分の投稿として出す」は、他人の画像・動画を再利用するので著作権・X 規約の面で注意が要る。作るか | 設計はするが既定 OFF。初回に注意を表示 |
-| Q-03 | Camoufox で X が不安定だったときに Chrome エンジンへ切り替えるか（P0 ゲート） | Koki に相談するまで Camoufox |
-| Q-04 | AI の既定事業者（Anthropic / OpenAI）と、月の上限金額の目安 | 両方対応、上限は設定で（既定なし） |
-| Q-05 | 自動ログイン用に X のパスワード・2FA キーを保存するか | 保存しない（auth_token のみ）。保存は設定で ON にしたときだけ |
-| Q-06 | P0 の実測と E2E に使うテスト用 X アカウント（2〜3 個、本番と別）とプロキシを用意できるか | 用意されるまで、実測は模擬 X とローカルの確認だけ |
-| Q-07 | P0 ゲートの目安（07 の 6.2: 7 日間で再ログイン 0・CAPTCHA 0・投稿失敗 0 など）でよいか | この目安で測り、結果を持って相談 |
-| Q-08 | ペースの既定（02 の 6 節: 投稿は同じアカウントで 60〜180 秒あける、1 日 30 件まで等）でよいか | 保守的なこの値で始める |
+| Q-01 | アプリ名 | **解決済み（2026-11-29）**: x-pm。ハイフンが使えない識別子は `xpm`（本書冒頭の表記） |
+| Q-02 | SCH-09（指定アカウントのメディア付き投稿を自分の投稿として出す）を作るか | **解決済み（2026-11-29）**: 作る。既定 ON。初回のみ著作権・X 規約の注意を表示し、同意を取る |
+| Q-03 | Camoufox で X が不安定だったときに Chrome エンジンへ切り替えるか（P0 ゲート） | **解決済み（2026-11-29）**: 既定は Camoufox のまま。切り替える前に Koki に相談する（D-05、07 の 6 節のゲート） |
+| Q-04 | AI の既定事業者と月の上限 | **解決済み（2026-11-29）**: AI 機能は作らない（AI-01〜07、PST-16、ANA-10 は対象外） |
+| Q-05 | 自動ログイン用に X のパスワード・2FA キーを保存するか | **解決済み（2026-11-29）**: 保存する（AES-256-GCM、DPAPI で包んだ鍵）。セッション切れ時は保存した資格情報で自動再ログインする。CAPTCHA・本人確認は止めて人に渡す |
+| Q-06 | P0 の実測と E2E に使うテスト用 X アカウント（2〜3 個）とプロキシを用意できるか | **解決済み（2026-11-29）**: Koki がテスト用アカウント 2〜3 個とプロキシを用意できる。P0 実測と E2E で使う |
+| Q-07 | P0 ゲートの目安 | **解決済み（2026-11-29）**: 7 日間で再ログイン ≤1、CAPTCHA ≤1、投稿成功率 ≥95% |
+| Q-08 | ペースの既定 | **解決済み（2026-11-29）**: 提案どおり採用（同じアカウントの投稿は 60〜180 秒、1 日 30 件まで等、02 の 6 節） |

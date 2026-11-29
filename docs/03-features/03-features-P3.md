@@ -140,7 +140,7 @@ sequenceDiagram
 ### SRC-07 一覧からの個別操作
 
 - **目的**: 選んだ 1 件を X で開く / URL コピー / いいね・RT・ブックマーク / リプ / 一覧から消す。
-- **画面**: 行の ⋯ メニュー。いいね等とリプは「どのアカウントで」を 1 つ選ぶダイアログ。リプは本文入力（テンプレ・AI カード可）。
+- **画面**: 行の ⋯ メニュー。いいね等とリプは「どのアカウントで」を 1 つ選ぶダイアログ。リプは本文入力（テンプレ可）。
 - **流れ**: `x_react` / `x_reply` ジョブ（1 件・1 アカウント）。リプは待ち行列で 1 件ずつ、画面を閉じても続く。**複数の行を選んで一度に反応・リプする操作は置かない**（P6）。
 - **データ**: `search_results.hidden`。どのアカウントで何をしたかは `jobs`（`payload_json` に `search_result_id`）で追う。
 - **API**: `POST /api/v1/search-results/{id}/act {profile_id, action:"like"|"repost"|"bookmark"|"reply", body?}` → `202 {job_id}`、`POST /search-results/{id}/hide`。

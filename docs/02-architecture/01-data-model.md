@@ -4,12 +4,12 @@
 
 ## 1. 方針
 
-- DB は **SQLite 1 ファイル**（`%LOCALAPPDATA%\XAM\xam.sqlite3`）。`journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`。書き込みはメインプロセスだけが行う（runner 子プロセスは DB を触らない。結果は制御チャネルで返す）。
+- DB は **SQLite 1 ファイル**（`%LOCALAPPDATA%\x-pm\xpm.sqlite3`）。`journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`。書き込みはメインプロセスだけが行う（runner 子プロセスは DB を触らない。結果は制御チャネルで返す）。
 - ベースの `profiles.json` は**ミラー**として残す。DB が正で、プロファイルを変えるたびに `ProfileRepository` が `profiles.json` を書き直す（ベースの `ProfileManager.save_profiles()` と同じ一時ファイル→置換の方式）。ベースの道具（cookie_tool など）がそのまま動く。
 - プロファイルの**主キーは整数 ID**、ブラウザデータのフォルダ名は**プロファイル名**のまま（ベースの runner が名前でフォルダを決めるため。`runner.py` の `os.path.join(os.getcwd(), DATA_DIR, profile_name)`）。名前変更はベースの `update_profile` と同じくフォルダを移す。
 - 時刻はすべて **UTC の ISO 8601 文字列**（`2026-11-29T00:35:00Z`）で保存し、画面では Asia/Tokyo（設定で変更可）で表示。
 - 金額・トークン数などは整数。JSON は `TEXT`（`json_valid()` の CHECK 付き）。
-- 秘密（auth_token、ct0、プロキシのパスワード、AI キー、Discord webhook URL、任意で X パスワード・2FA キー）は **`secrets` テーブルに暗号文だけ**を置く（4 節）。
+- 秘密（auth_token、ct0、プロキシのパスワード、X パスワード、TOTP シークレット、Discord webhook URL、ローカル API トークン）は **`secrets` テーブルに暗号文だけ**を置く（4 節）。
 
 ## 2. ER 図
 
@@ -42,7 +42,6 @@ erDiagram
   profiles ||--o{ follower_snapshots : measures
   imp_alerts }o--|| profiles : "owner (任意)"
   secrets }o--|| profiles : "belongs (任意)"
-  ai_generations }o--|| ai_providers : uses
   notifications }o--o| jobs : "from"
 ```
 
@@ -63,7 +62,7 @@ CREATE TABLE settings (
 CREATE TABLE secrets (
   id          INTEGER PRIMARY KEY,
   owner_kind  TEXT NOT NULL CHECK (owner_kind IN ('profile','proxy','ai_provider','app')),
-  owner_id    INTEGER,                         -- profile.id / proxy.id / ai_providers.id、app は NULL
+  owner_id    INTEGER,                         -- profile.id / proxy.id、app は NULL
   name        TEXT NOT NULL,                   -- 'auth_token','ct0','x_password','x_totp','proxy_password','api_key','discord_webhook','api_token'
   nonce       BLOB NOT NULL,                   -- 12 byte
   ciphertext  BLOB NOT NULL,                   -- AES-256-GCM（タグ込み）
@@ -143,7 +142,7 @@ CREATE TABLE x_accounts (
   x_user_id       TEXT,                        -- 数字文字列（rest_id）
   screen_name     TEXT COLLATE NOCASE,         -- @なし
   display_name    TEXT,
-  avatar_path     TEXT,                        -- XAM_HOME\avatars\<profile_id>.jpg
+  avatar_path     TEXT,                        -- XPM_HOME\avatars\<profile_id>.jpg
   followers       INTEGER,
   following       INTEGER,
   posts_count     INTEGER,
@@ -217,7 +216,7 @@ CREATE TABLE extensions (                      -- PRX-08（Camoufox = 展開済�
   name        TEXT NOT NULL,
   kind        TEXT NOT NULL CHECK (kind IN ('firefox_addon','chrome_unpacked')),
   source      TEXT NOT NULL,                   -- 取り込み元（フォルダ / .xpi / .zip / AMO の URL）
-  path        TEXT NOT NULL,                   -- XAM_HOME\extensions\<id>\（展開済み）
+  path        TEXT NOT NULL,                   -- XPM_HOME\extensions\<id>\（展開済み）
   version     TEXT,
   default_all INTEGER NOT NULL DEFAULT 0 CHECK (default_all IN (0,1)),   -- 「既定で全プロファイル」
   enabled     INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
@@ -242,7 +241,7 @@ CREATE TABLE media (                            -- 画像ライブラリ（SCH-1
   id          INTEGER PRIMARY KEY,
   group_id    INTEGER REFERENCES media_groups(id) ON DELETE SET NULL,
   sha256      TEXT NOT NULL UNIQUE,            -- 同じファイルは 1 つ
-  path        TEXT NOT NULL,                   -- XAM_HOME\media\<sha256>.<ext>（アプリ内コピー）
+  path        TEXT NOT NULL,                   -- XPM_HOME\media\<sha256>.<ext>（アプリ内コピー）
   orig_name   TEXT,
   kind        TEXT NOT NULL CHECK (kind IN ('image','gif','video')),
   mime        TEXT NOT NULL,
@@ -310,7 +309,7 @@ CREATE TABLE posts (
   thread_index  INTEGER,                       -- 0 = 親
   thread_delay_s INTEGER,                      -- 前の投稿からの時間差（PST-11）
   method        TEXT NOT NULL DEFAULT 'browser' CHECK (method IN ('browser','background')),  -- PST-03
-  origin        TEXT NOT NULL CHECK (origin IN ('manual','template','random_rule','ai')),
+  origin        TEXT NOT NULL CHECK (origin IN ('manual','template','random_rule')),
   template_id   INTEGER REFERENCES templates(id) ON DELETE SET NULL,
   rule_id       INTEGER REFERENCES random_rules(id) ON DELETE SET NULL,
   batch_id      TEXT,                          -- 同じ操作で作った投稿のまとまり（SCH-06 の一括取消）
@@ -554,37 +553,15 @@ CREATE TABLE follower_snapshots (               -- ANA-05
 );
 ```
 
-### 3.9 AI・通知・ログ・ダウンロード
+### 3.9 通知・ログ・ダウンロード
 
 ```sql
-CREATE TABLE ai_providers (                     -- AI-01/02（キーは secrets）
-  id INTEGER PRIMARY KEY,
-  provider TEXT NOT NULL UNIQUE CHECK (provider IN ('anthropic','openai')),
-  auth_kind TEXT NOT NULL CHECK (auth_kind IN ('api_key','env')),
-  default_model TEXT,
-  models_cache_json TEXT, models_cached_at TEXT,   -- 1 時間キャッシュ
-  enabled INTEGER NOT NULL DEFAULT 1,
-  last_test_ok_at TEXT
-);
-CREATE TABLE ai_generations (
-  id INTEGER PRIMARY KEY,
-  provider_id INTEGER REFERENCES ai_providers(id) ON DELETE SET NULL,
-  model TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('bulk_posts','paraphrase','from_theme','reply','dm_text','bio','rewrite','analytics_summary')),
-  request_json TEXT NOT NULL CHECK (json_valid(request_json)),
-  response_json TEXT CHECK (response_json IS NULL OR json_valid(response_json)),
-  input_tokens INTEGER, output_tokens INTEGER,
-  status TEXT NOT NULL CHECK (status IN ('ok','error')),
-  error TEXT,
-  created_at TEXT NOT NULL
-);
-
 CREATE TABLE notifications (                    -- UI-11/12、ADM-06
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL,                          -- 'job_failed','health_changed','proxy_down','imp_achieved','search_new','rule_skipped' …
   severity TEXT NOT NULL CHECK (severity IN ('info','success','warn','error')),
   title TEXT NOT NULL, body TEXT NOT NULL,
-  link TEXT,                                   -- アプリ内の遷移先（'xam://profiles/12' 等）
+  link TEXT,                                   -- アプリ内の遷移先（'xpm://profiles/12' 等）
   job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
   profile_id INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
   sent_os INTEGER NOT NULL DEFAULT 0, sent_discord INTEGER NOT NULL DEFAULT 0,
@@ -628,7 +605,7 @@ CREATE TABLE profile_locks (                    -- 1 プロファイル 1 ジョ
 
 | キー | 型・既定 | 機能 |
 |---|---|---|
-| `paths.home` | 文字列。`%LOCALAPPDATA%\XAM`（実際は環境変数 `XAM_HOME` で起動前に決める） | PRF-34 |
+| `paths.home` | 文字列。`%LOCALAPPDATA%\x-pm`（実際は環境変数 `XPM_HOME` で起動前に決める） | PRF-34 |
 | `browser.max_visible` | 整数 0〜50、既定 5（0=無制限） | PRF-29 |
 | `jobs.max_background_browsers` | 整数 1〜10、既定 3 | 4.2 |
 | `jobs.max_per_proxy` | 整数 1〜10、既定 1 | 04 |
@@ -650,9 +627,10 @@ CREATE TABLE profile_locks (                    -- 1 プロファイル 1 ジョ
 | `downloads.dir` / `downloads.per_author` | 文字列 / bool | UI-08 |
 | `notify.os` / `notify.discord_kinds` | bool / 配列 | UI-12、ADM-06 |
 | `api.enabled` / `api.port` | bool true / 39200 | ADM-07 |
-| `ai.instructions` | 文字列 | AI-04 |
 | `startup.autostart` / `startup.tray` | bool false / true | PLT-12 |
 | `cookies.encrypt_at_rest` | bool、既定 true | 4.4 |
+| `login.auto_relogin` | bool、既定 true | PRF-16、Q-05 |
+| `sch09.media_source_accepted_at` | 日時か null（既定 null） | SCH-09 初回同意 |
 | `jobs.grace_hours` | 整数、既定 6 | SCH-20、04 の 6 節 |
 | `jobs.max_workers` | 整数 1〜10、既定 4 | 04 の 5 節 |
 | `scheduler.prevent_sleep` | bool、既定 true | SCH-07 |
@@ -660,8 +638,6 @@ CREATE TABLE profile_locks (                    -- 1 プロファイル 1 ジョ
 | `monitor.reader_profile_id` | 整数（読み取り・検査用の既定アカウント） | SRC-01、MON-02 |
 | `discord.digest_at` | `HH:MM` か null（既定 null） | ADM-06 |
 | `palette.recent` | 配列（最大 10） | UI-04 |
-| `ai.monthly_token_cap` | 整数か null（既定 null） | AI-06 |
-| `ai.price_per_mtok` | `{"input":…, "output":…}`（利用者が入力） | AI-06 |
 | `backup.auto_days` / `backup.keep` | 整数 0（しない）/ 7 | 06 の 5 節 |
 
 ## 4. 暗号化と鍵管理（SEC-09）
@@ -679,13 +655,13 @@ Windows ログオン資格情報
 - `keystore.bin` の形式:
 
 ```
-magic "XAMK" | format=1 | key_version (uint16) | dpapi_blob_len (uint32) | dpapi_blob
+magic "XPMK" | format=1 | key_version (uint16) | dpapi_blob_len (uint32) | dpapi_blob
 ```
 
 - AES-GCM は `cryptography` の `AESGCM`。nonce は秘密ごとに 12 byte 乱数。**AAD に `"{owner_kind}:{owner_id}:{name}:{key_version}"`** を入れ、行の入れ替えで別の秘密として復号されないようにする。
 
 ```python
-# xam/security/crypto.py（形だけ）
+# xpm/security/crypto.py（形だけ）
 class SecretBox:
     def __init__(self, keystore: "KeyStore") -> None: ...
     def seal(self, plaintext: bytes, aad: str) -> tuple[bytes, bytes, int]: ...   # nonce, ct, key_version
@@ -711,9 +687,9 @@ class SecretRepository:
 | データ | 場所 | 暗号化 |
 |---|---|---|
 | auth_token / ct0（登録時に入力した値） | `secrets` | する |
-| X パスワード・2FA キー・メール | `secrets` | する（保存は設定で ON のときだけ。Q-05） |
+| X パスワード・TOTP シークレット・メール | `secrets` | する（Q-05。自動再ログインに使う） |
 | プロキシのパスワード | `secrets` | する。`profiles.json` ミラーには `host:port:user:***` ではなく **プロキシ ID 参照**だけを書き、runner に渡す直前に復号（6 節） |
-| AI の API キー、Discord webhook、ローカル API トークン | `secrets` | する |
+| Discord webhook、ローカル API トークン | `secrets` | する |
 | ブラウザの Cookie（Firefox の `cookies.sqlite`） | `camoufox_data\<名前>\` | 4.4 の「停止中は暗号化」 |
 | 本文・テンプレ・ログ | DB | しない（Windows のアカウント保護と BitLocker に任せる。推測: 個人 PC 前提） |
 
@@ -721,7 +697,7 @@ class SecretRepository:
 
 ブラウザ起動中は、Firefox が平文の `cookies.sqlite` を使う。これは変えられない（Camoufox 本体を改変しない方針、D-14）。そこで、停止中だけ暗号化する。
 
-1. プロファイル停止（`BROWSER_CLOSED` を受けた後）に、`cookies.sqlite`（と `-wal`、`-shm`）を AES-GCM で `cookies.sqlite.xam` に暗号化し、平文を消す。
+1. プロファイル停止（`BROWSER_CLOSED` を受けた後）に、`cookies.sqlite`（と `-wal`、`-shm`）を AES-GCM で `cookies.sqlite.xpm` に暗号化し、平文を消す。
 2. 起動直前（runner を spawn する前）に復号して戻す。
 3. 異常終了で平文が残った場合は、次の起動時と 1 時間ごとの掃除ジョブで暗号化する。
 4. Chrome エンジンのプロファイルは、Chromium 自体が Windows で Cookie 値を DPAPI 系の鍵で暗号化する（推測: fingerprint-chromium も同じ挙動か P0 で確認）ので、この処理の対象外。
@@ -735,13 +711,13 @@ class SecretRepository:
 ## 5. リポジトリ層
 
 ```python
-# xam/db/core.py
+# xpm/db/core.py
 class Database:
     def __init__(self, path: str) -> None: ...                 # WAL、foreign_keys、busy_timeout
     def tx(self) -> "contextlib.AbstractContextManager[sqlite3.Connection]": ...
     def migrate(self) -> int: ...                               # 6 節
 
-# xam/services/profiles.py（ベースの IProfileManager を満たす）
+# xpm/services/profiles.py（ベースの IProfileManager を満たす）
 class DbProfileManager:                                         # src/interfaces/protocols.py:IProfileManager
     profiles: dict[str, "Profile"]                              # ベースの Profile（name, proxy, os_type, timezone, locale, engine）
     def add_profile(self, name: str, proxy: str, os_type: str, timezone: str | None = None,
@@ -758,12 +734,12 @@ class DbProfileManager:                                         # src/interfaces
     def restore(self, profile_id: int) -> None: ...
 ```
 
-ベースの `Profile.proxy` は文字列（`host:port:user:pass` など）。DB 版では `proxy_id` から**起動時だけ**文字列を組み立てて runner に渡す（`process.runner_command(profile)` が `profile.proxy` を引数にするため）。`profiles` 辞書（`IProfileManager.profiles`）に入れる `Profile.proxy` は、UI 表示用に `mask_proxy()`（ベースの `utils/proxy_parser.py`）した値ではなく、**`xamproxy:<id>`** という参照文字列にし、`runner_command` の直前に実際の値へ置き換える（ベース改変 B-02 と同じ箇所、`spawn_browser` 内）。
+ベースの `Profile.proxy` は文字列（`host:port:user:pass` など）。DB 版では `proxy_id` から**起動時だけ**文字列を組み立てて runner に渡す（`process.runner_command(profile)` が `profile.proxy` を引数にするため）。`profiles` 辞書（`IProfileManager.profiles`）に入れる `Profile.proxy` は、UI 表示用に `mask_proxy()`（ベースの `utils/proxy_parser.py`）した値ではなく、**`xpmproxy:<id>`** という参照文字列にし、`runner_command` の直前に実際の値へ置き換える（ベース改変 B-02 と同じ箇所、`spawn_browser` 内）。
 
 ## 6. マイグレーション
 
-- 方式: `xam/db/migrations/NNNN_name.sql` を番号順に適用し、`PRAGMA user_version` に最後の番号を書く。外部ツール（Alembic 等）は使わない（個人用で依存を増やさない）。
-- 適用はアプリ起動時に自動。適用前に `xam.sqlite3` を `backups\pre-migrate-<旧版>-<日時>.sqlite3` に複製（SQLite の `backup` API）。
+- 方式: `xpm/db/migrations/NNNN_name.sql` を番号順に適用し、`PRAGMA user_version` に最後の番号を書く。外部ツール（Alembic 等）は使わない（個人用で依存を増やさない）。
+- 適用はアプリ起動時に自動。適用前に `xpm.sqlite3` を `backups\pre-migrate-<旧版>-<日時>.sqlite3` に複製（SQLite の `backup` API）。
 - 失敗したらトランザクションを戻し、起動を止めてログと通知を出す（壊れた状態で動かさない）。
 - 後方互換: 古い版のアプリで新しい DB を開いたら（`user_version` が知っている版より大きい）、読み取り専用で起動して警告。
 
@@ -785,6 +761,5 @@ class DbProfileManager:                                         # src/interfaces
 | search_results（hidden または 30 日以上前） | 30 日 | 同上 |
 | metric_snapshots / follower_snapshots | 無期限（分析用） | — |
 | ゴミ箱のプロファイル | 7 日で完全削除（PRF-24） | 毎時 |
-| ai_generations | 90 日 | 毎日 |
 
 掃除の後、週 1 回 `PRAGMA optimize` と `VACUUM`（アプリが待機中のとき）。

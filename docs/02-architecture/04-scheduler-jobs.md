@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 ```python
-# xam/jobs/core.py（形だけ）
+# xpm/jobs/core.py（形だけ）
 class JobSpec(TypedDict, total=False):
     type: str; profile_id: int | None; payload: dict
     run_at: datetime; not_after: datetime | None
@@ -72,6 +72,7 @@ class JobContext(Protocol):
 | `shadowban_batch` | 判定ジョブを並べる（親） | 不要 | なし | 60 | 1 | なし | MON-06/07 |
 | `trend_check` | 話題落ちを調べる | 要（読み取り用） | 裏/借用 | 50 | 1 | なし | MON-08 |
 | `imp_alert_check` | インプ通知の確認（全件まとめて） | 要（読み取り用） | 裏/借用 | 60 | 1 | 次の周期まで | MON-09 |
+| `x_login_assist` | 保存したパスワード・TOTP で自動再ログイン（1 回） | 要 | 表示（CAPTCHA に備えられるよう。成功して無人なら閉じる） | 20 | 1 | なし | PRF-16、Q-05 |
 | `x_health_probe` | 状態確認 | 要 | 裏/借用 | 70 | 1 | 次の周期まで | MON-10 |
 | `x_info_refresh` | X 情報更新 | 要 | 裏/借用 | 40 | 1 | なし | PRF-17/20, ACT-09 |
 | `x_set_protected` / `x_set_language` | 鍵 / 表示言語 | 要 | posts と同じ選択（既定 裏/借用） | 30 | 1 | なし | ACT-04, UI-14 |
@@ -84,7 +85,6 @@ class JobContext(Protocol):
 | `retention_cleanup` | 保持期間を過ぎたデータを消す（毎日 04:00 JST） | 不要 | なし | 95 | 1 | 24h | 01 の 7 節 |
 
 - P1 の「起動」「Cookie の出し入れ」などの短い操作は、ジョブにせず UI/API から直接呼ぶ（ただし同じロック 5.2 を取る）。
-- AI の生成（AI-*）はジョブにしない（API の呼び出しを待つだけ。プロファイルを使わない）。
 - **P6 のジョブ種別（一括フォロー・一括 DM・自動返信・一括反応など）は定義しない。** ハンドラの登録表に無い type は `enqueue` が拒否する。
 
 ## 4. ジョブの状態
@@ -108,7 +108,7 @@ stateDiagram-v2
   expired --> [*]
 ```
 
-- `paused`: アカウントが `needs_login`/`locked`/`captcha`/`suspended`/`restricted` になったら、そのアカウントの `pending` を全部 `paused` にする（CAPTCHA やロックは自動で解かない。人が解決したら戻る）。`paused` の間も `not_after` は進み、過ぎたら `expired`。
+- `paused`: アカウントが `needs_login` になったら、資格情報があり自動再ログインが ON なら先に `x_login_assist` を 1 回試みる。成功すれば `pending` のまま続行。失敗、または `locked`/`captcha`/`suspended`/`restricted` なら、そのアカウントの `pending` を全部 `paused` にする（CAPTCHA やロックは自動で解かない。人が解決したら戻る）。`paused` の間も `not_after` は進み、過ぎたら `expired`。
 - `posts.status` はジョブの結果に合わせて更新する（`succeeded`→`posted`、`failed`→`failed`、`expired`→`failed`〔理由 EXPIRED〕、`canceled`→`canceled`、本文が無い→`skipped`）。
 
 ## 5. 同時実行の制御
@@ -137,7 +137,7 @@ stateDiagram-v2
 ロックは `BrowserLauncher.exclusive(name)`（ベース）と `profile_locks`（DB）の両方を取る。DB 側はクラッシュ回復（9 節）と、UI に「何が使っているか」を出すため。
 
 ```python
-# xam/jobs/locks.py（形だけ）
+# xpm/jobs/locks.py（形だけ）
 class ProfileLocks:
     def try_acquire(self, profile_id: int, job_id: int | None, holder: str) -> bool: ...
     def heartbeat(self, profile_id: int) -> None: ...      # 10 秒ごと

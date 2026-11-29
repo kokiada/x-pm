@@ -14,17 +14,17 @@ X の画面と内部の通信は公開仕様ではない。本書のセレクタ
 ```mermaid
 flowchart LR
   subgraph Main["メインプロセス"]
-    C["XClient<br/>xam/xdriver/client.py"]
-    P["Pacer<br/>xam/jobs/pacing.py"]
-    H["HealthService<br/>xam/xdriver/health.py"]
-    RG["RegistryLoader<br/>xam/xdriver/registry/"]
+    C["XClient<br/>xpm/xdriver/client.py"]
+    P["Pacer<br/>xpm/jobs/pacing.py"]
+    H["HealthService<br/>xpm/xdriver/health.py"]
+    RG["RegistryLoader<br/>xpm/xdriver/registry/"]
   end
   subgraph Runner["runner 子プロセス（プロファイルごと）"]
     PCN["PageController（ベース）<br/>dispatch(action, params)"]
-    XA["XActions（x.*）<br/>xam/xdriver/actions/"]
+    XA["XActions（x.*）<br/>xpm/xdriver/actions/"]
     SEL["SelectorResolver"]
-    IR["InternalRequester<br/>xam/xdriver/internal.py"]
-    DET["Detector<br/>xam/xdriver/detect.py"]
+    IR["InternalRequester<br/>xpm/xdriver/internal.py"]
+    DET["Detector<br/>xpm/xdriver/detect.py"]
     EA["EngineAdapter<br/>camoufox / chrome"]
   end
   C -->|"launcher.control(name,'x.post',params)"| PCN
@@ -61,7 +61,7 @@ runner 起動フック（B-03）が `XActions(context, registry, engine_adapter)
 ## 3. エンジン抽象（Camoufox 既定・Chrome は任意）
 
 ```python
-# xam/xdriver/engine.py
+# xpm/xdriver/engine.py
 class EngineAdapter(Protocol):
     name: Literal["camoufox", "chrome"]
     protocol: Literal["juggler", "cdp"]
@@ -99,7 +99,7 @@ class EngineAdapter(Protocol):
 ### 4.1 内部リクエスト（読み取り）
 
 ```python
-# xam/xdriver/internal.py（runner 側）
+# xpm/xdriver/internal.py（runner 側）
 class InternalRequester:
     async def call(self, op: str, variables: dict, *, timeout_ms: int = 15000) -> dict: ...
     # op は台帳のキー（'user_by_screen_name' など）。URL・クエリID・features・ヘッダの作り方は台帳から
@@ -141,7 +141,7 @@ class InternalRequester:
 |---|---|---|---|---|
 | `x.health_probe` | DOM＋内部 | `deep: bool` | `{state, reason, evidence}` | MON-10、PRF-15/26 |
 | `x.login_with_token` | Cookie 注入 | `auth_token, ct0?` | `{state, screen_name}` | PRF-16 |
-| `x.login_assist` | DOM | `username, password?, totp_secret?` | `{state}` | PRF-16（保存した資格情報での入力補助。Captcha は人に渡す） |
+| `x.login_assist` | DOM | `username, password?, totp_secret?` | `{state}` | PRF-16（保存した資格情報での自動再ログイン。Captcha は人に渡す） |
 | `x.read_profile` | 内部→DOM | `screen_name?` | `{user_id, screen_name, name, followers, following, posts, protected, suspended}` | PRF-17/20、ACT-09 |
 | `x.post` | DOM | `kind, text, media_paths[], poll?, reply_to_url?, community_url?` | `{x_post_id, url, confirmed}` | PST-03〜08 |
 | `x.schedule_native` | DOM | `text, media_paths[], run_at_local` | `{confirmed, x_schedule_hint}` | SCH-01 |
@@ -163,7 +163,7 @@ class InternalRequester:
 
 ### 5.1 形式
 
-アプリに同梱する `xam/xdriver/registry/x-web-<版>.yaml` と、利用者が上書きする `XAM_HOME\registry\overrides.yaml`。起動時に「同梱 → 上書き」の順に重ねる。
+アプリに同梱する `xpm/xdriver/registry/x-web-<版>.yaml` と、利用者が上書きする `XPM_HOME\registry\overrides.yaml`。起動時に「同梱 → 上書き」の順に重ねる。
 
 ```yaml
 version: "2026.12.1"          # 台帳の版（年.月.連番）
@@ -315,14 +315,14 @@ stateDiagram-v2
 - ブラウザのセッションは、ベースどおり**永続コンテキスト**（`camoufox_data\<名前>\`）に保存される。PRF-27 の「保存間隔」は、Firefox の Cookie 書き込みに任せる（推測: 停止時と定期に書かれる）。本アプリは停止時の暗号化（01 の 4.4）だけ行う。
 - auth_token ログイン（`x.login_with_token`）: ブラウザの Cookie に `auth_token`（ドメイン `.x.com`、`httpOnly`、`secure`）を入れて `https://x.com/home` を開き、`health_probe`。成功したら `ct0` などは X が発行する。入れた auth_token は `secrets` にも保存（再ログイン用）。
 - ベースの Cookie 入出力（JSON・Netscape、停止中にヘッドレスで開く `cookie_tool.py`）は、そのまま一括書き出し（PRF-22）と取り込みに使う。
-- 自動ログイン（パスワード・2FA）は、設定で保存を許可した場合だけ `x.login_assist` が入力を補助する。2FA は TOTP（`pyotp` 相当で 6 桁を作る、推測: ライブラリは P1 で決める）。Captcha や本人確認が出たら止める。
+- 自動再ログイン（Q-05）: X のユーザー名、パスワード、TOTP シークレットを `secrets` に保存する（01 の 4 節と同じ AES-256-GCM＋DPAPI）。`health_probe` が `needs_login` になったとき（起動時・ジョブ前・定期確認）、保存があれば `x.login_assist` を 1 回試みる。流れは ID → パスワード → 2FA（TOTP を `pyotp` 相当で 6 桁作る、推測: ライブラリは P1 で決める）。成功したら `health_state=ok`。CAPTCHA・本人確認・ロックが出たら**そこで止めて人に渡す**（自動では解かない、02 の 7.3）。資格情報が無いアカウントは、今までどおり手動または auth_token でログインする。
 
 ## 10. 起動フック（runner_hooks）
 
 ```python
-# xam/runner_hooks.py（runner 子プロセスで呼ばれる。B-03）
+# xpm/runner_hooks.py（runner 子プロセスで呼ばれる。B-03）
 def extend(profile_dir: str, launch_config: dict) -> None:
-    opts = _read_json(os.path.join(profile_dir, "xam_launch.json"))   # 本体が spawn 前に書く
+    opts = _read_json(os.path.join(profile_dir, "xpm_launch.json"))   # 本体が spawn 前に書く
     if opts.get("addons"):
         launch_config["addons"] = opts["addons"]                     # 展開済み Firefox アドオンのパス
     if not opts.get("adblock", False):
@@ -335,10 +335,10 @@ def extend(profile_dir: str, launch_config: dict) -> None:
         launch_config["headless"] = opts["headless"]
 ```
 
-`xam_launch.json` の例:
+`xpm_launch.json` の例:
 
 ```json
-{"addons": ["C:/Users/k/AppData/Local/XAM/extensions/3"],
+{"addons": ["C:/Users/k/AppData/Local/x-pm/extensions/3"],
  "adblock": false,
  "headless": true,
  "block_images": true,

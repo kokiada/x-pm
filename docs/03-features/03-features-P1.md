@@ -12,7 +12,7 @@ Flet の 1 ウィンドウ。左にアカウントの木、上にバー、中央
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ XAM  [＋投稿] [予約] [検索] [監視] [分析] [AI] [プロキシ] [設定] [≡ツール]  🔔3 ⌘K │ ← 上部バー UI-02
+│ x-pm  [＋投稿] [予約] [検索] [監視] [分析] [AI] [プロキシ] [設定] [≡ツール]  🔔3 ⌘K │ ← 上部バー UI-02
 ├───────────────────────┬──────────────────────────────────────────────────────┤
 │ 🔍 名前/@ID/グループ   │  ページ: アカウント一覧 ／ 投稿 ／ 予約 …            │
 │ [起動中のみ] [＋] [⋯] │                                                      │
@@ -88,7 +88,7 @@ sequenceDiagram
   U->>UI: 行をダブルクリック
   UI->>PS: open(profile_id, mode)
   PS->>PS: ゴミ箱でない／プロキシ必須なら設定あり／同時起動上限（表示のみ数える）
-  PS->>PS: Cookie 復号（01 の 4.4）、xam_launch.json を書く
+  PS->>PS: Cookie 復号（01 の 4.4）、xpm_launch.json を書く
   PS->>BL: start_thread(Profile, log_cb, on_ready=…)
   BL->>R: spawn（process.runner_command）
   R-->>BL: CONTROL:… / BROWSER_STARTED
@@ -120,7 +120,7 @@ sequenceDiagram
 
 - **目的**: X のブラウザを「別ウィンドウ」か「ドック（アプリの右に並べて追従）」で表示する。XDeck の「埋め込み」は Flet で実現できないため、ドックで代える（D-11）。
 - **画面**: 設定 › 表示方式（全体の既定）、詳細パネルで個別上書き。ドック時はアプリの幅を左 40%・ブラウザを右 60% に並べる（比率は設定）。
-- **流れ**: `xam/platform/windows/window.py` がブラウザのトップレベルウィンドウを探し（runner の PID の子プロセスのウィンドウを `EnumWindows` で列挙、推測）、`SetWindowPos` で位置・サイズを合わせる。アプリが移動・リサイズしたら 200 ms 間引きで追従。最小化は連動。
+- **流れ**: `xpm/platform/windows/window.py` がブラウザのトップレベルウィンドウを探し（runner の PID の子プロセスのウィンドウを `EnumWindows` で列挙、推測）、`SetWindowPos` で位置・サイズを合わせる。アプリが移動・リサイズしたら 200 ms 間引きで追従。最小化は連動。
 - **入力・検証**: 比率 30〜70%。
 - **データ**: `settings.browser.display_mode`、`profiles.display_mode`。
 - **API**: `POST /api/v1/x/profiles/{id}/open` `{ "mode": "window" | "dock" }`。
@@ -135,7 +135,7 @@ sequenceDiagram
 
 - **目的**: ウィンドウを閉じても予約やインプ通知が止まらないようにする。
 - **画面**: トレイアイコンのメニュー（開く / 実行中のジョブ数 / 次の予約時刻 / すべてのブラウザを停止 / 終了）。設定 › 起動（「閉じたらトレイに残す」既定 ON、「Windows ログイン時に起動」既定 OFF、「起動時はトレイのみ」）。
-- **流れ**: ウィンドウの閉じるボタン → ウィンドウを隠す（推測: Flet の閉じる操作を止めて非表示にする API を使う。版で名前が違うので P1 で確認）。初回だけ「トレイで動いています」通知。自動起動は `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に `"<pythonw.exe>" -m xam --tray`（パッケージ版は exe）を書く。
+- **流れ**: ウィンドウの閉じるボタン → ウィンドウを隠す（推測: Flet の閉じる操作を止めて非表示にする API を使う。版で名前が違うので P1 で確認）。初回だけ「トレイで動いています」通知。自動起動は `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に `"<pythonw.exe>" -m xpm --tray`（パッケージ版は exe）を書く。
 - **データ**: `settings.startup.*`、レジストリ。
 - **API**: `PATCH /api/v1/settings`（`startup.autostart` 等）。
 - **エラー**: レジストリ書き込み失敗 → 設定を戻し通知。
@@ -211,7 +211,7 @@ sequenceDiagram
 - **画面**: 取込ウィザード 3 段: ①ファイルを選ぶ／貼り付け（形式自動判定、文字コード: 自動 / UTF-8 / Shift_JIS）②列の対応付け（見出しの自動対応。日本語見出し可）とプレビュー（先頭 50 行、行ごとの検証結果）③オプション（PRF-07）と実行。
 - **流れ**: `ImportService.parse()` → `validate()` → プレビュー → `commit()`（1 行ずつ作成、失敗行は飛ばして一覧に残す）→ ログイン情報がある行はログインジョブを順番に投入（並列 2）。
 - **入力・検証**: 対応列: 名前・グループ・フォルダ・プロキシ（`host:port:user:pass` / URL / 登録名）・プロキシグループ・OS・言語・タイムゾーン・メモ・タグ・auth_token・ユーザー名・パスワード・2FA キー・メール。JSON は 1 件 / 配列 / 複数ファイル。CSV は 1 行目が見出し。1 回 1,000 行まで。他ツールの書き出し形式は「列の対応付けを保存」（プリセット）で吸収する（特定ツールの形式は推測で決め打ちしない）。
-- **データ**: `profiles` ほか PRF-05 と同じ。パスワード等は設定で保存許可がある場合だけ（Q-05）。
+- **データ**: `profiles` ほか PRF-05 と同じ。パスワード・TOTP は入力されていれば暗号化して保存する（Q-05）。
 - **API**: `POST /api/v1/x/profiles/import/preview`（multipart か `{text}`）→ `{rows:[{index, values, errors[]}], columns_guess}`、`POST /api/v1/x/profiles/import/commit` `{token, mapping, options}` → `202 {job_id}`。
 - **エラー**: 行ごと: `NAME_EXISTS`、`INVALID_PROXY`、`UNKNOWN_GROUP`（PRF-07 の選択次第）。ファイル: `ENCODING_ERROR`、`TOO_MANY_ROWS`。
 - **受入基準**:
@@ -311,17 +311,18 @@ sequenceDiagram
 
 ### PRF-16 auth_token ログイン／自動ログイン
 
-- **目的**: auth_token で（再）ログインする。設定で許可した場合は保存した資格情報で入力を補助する。
-- **画面**: 詳細の [auth_token ログイン]（入力欄、保存済みなら「保存した値で再ログイン」）。[自動ログイン]（資格情報を保存しているときだけ表示）。
-- **流れ**: 2.2 の図。自動ログインは `x.login_assist`：ID → パスワード → 2FA（TOTP を生成）。本人確認や Captcha が出たら止め、表示起動して利用者に任せる（02 の 7.3）。
-- **入力・検証**: auth_token は空白を除去。保存許可が OFF のときパスワード欄は出さない。
-- **データ**: `secrets`（`auth_token`、任意で `x_password`、`x_totp`、`x_email`）、`x_accounts.login_method`。
+- **目的**: auth_token で（再）ログインする。保存したユーザー名・パスワード・TOTP があれば、セッション切れ時に自動再ログインする（Q-05）。
+- **画面**: 詳細の [auth_token ログイン]（入力欄、保存済みなら「保存した値で再ログイン」）。資格情報欄（ユーザー名、パスワード、TOTP シークレット。表示は下 4 文字だけ）。[今すぐ自動ログイン]。設定 › アカウントの安全「保存したパスワードと 2FA で自動再ログインする」（既定 ON）。
+- **流れ**: 2.2 の図。`health_state=needs_login` かつ資格情報があり、自動再ログインが ON なら、ジョブ `x_login_assist` を 1 回入れる（02 の 9 節）。手動の [今すぐ自動ログイン] も同じ。本人確認や Captcha が出たら止め、表示起動して利用者に任せる（02 の 7.3）。
+- **入力・検証**: auth_token は空白を除去。パスワードは 1〜256 文字。TOTP シークレットは Base32（空白・区切りを除去）。どちらも画面には伏せて表示する。
+- **データ**: `secrets`（`auth_token`、`x_password`、`x_totp`、`x_email`）、`x_accounts.login_method`、`settings.login.auto_relogin`（既定 true）。
 - **API**: `POST /api/v1/x/profiles/{id}/login/token {auth_token?}`（省略時は保存値）、`POST /x/profiles/{id}/login/assist`。
 - **エラー**: `NEEDS_LOGIN`（トークン無効）、`ACCOUNT_LOCKED`、`CAPTCHA`。
 - **受入基準**:
   - AC1: 有効な auth_token で、要再ログインのアカウントが緑に戻る。
   - AC2: 無効なトークンでは黄のままで、理由「トークンが無効」が出る。
   - AC3: Captcha が出たら自動入力を止め、ブラウザを表示して通知する。
+  - AC4: Cookie を消したあと、保存したパスワードと TOTP で自動的にログイン状態に戻る。
 
 ### PRF-17 X 情報の取得（フォロワー数等）
 
@@ -453,7 +454,7 @@ sequenceDiagram
 
 - **目的**: メモリと CPU を節約する。
 - **画面**: 設定 › 軽量化: 「裏のタブを N 分で休止」（0=しない）、「起動時にミュート」、プロファイルごとのミュート切替。
-- **流れ**: `xam_launch.json` の `firefox_user_prefs` に反映（推測: タブ休止・音量の Firefox 設定名は P1 で確認して台帳化）。起動中のプロファイルのミュートは制御経由でページの音声を止める（推測）。
+- **流れ**: `xpm_launch.json` の `firefox_user_prefs` に反映（推測: タブ休止・音量の Firefox 設定名は P1 で確認して台帳化）。起動中のプロファイルのミュートは制御経由でページの音声を止める（推測）。
 - **データ**: `settings.browser.bg_tab_suspend_min`、`mute_on_launch`、`profiles.muted`。
 - **受入基準**:
   - AC1: ミュート ON のプロファイルで動画の音が出ない。
@@ -498,7 +499,7 @@ sequenceDiagram
 ### UI-01 メイン画面レイアウト
 
 - **目的**: 左一覧・上部バー・ページ・左下ログの骨格。
-- **画面**: S-01。ベースの Flet UI（`src/ui/app.py`、`components/sidebar.py`、`content_area.py`）は残すが、本アプリの起動では `xam/ui/shell.py` を使う。
+- **画面**: S-01。ベースの Flet UI（`src/ui/app.py`、`components/sidebar.py`、`content_area.py`）は残すが、本アプリの起動では `xpm/ui/shell.py` を使う。
 - **流れ**: ページ切替はシェル内のルーティング（`/profiles`、`/compose`、`/schedules`、`/search`、`/monitor`、`/analytics`、`/ai`、`/proxies`、`/settings`、`/logs`）。
 - **受入基準**:
   - AC1: 1366×768 でも横スクロールなしで主要部分が見える。
@@ -542,7 +543,7 @@ sequenceDiagram
 
 - **目的**: プロファイルにプロキシを割り当てる。よく使うプロキシは登録して使い回す。**ベースの解析・接続を使う**。
 - **画面**: S-02 のプロキシ欄、S-04 の登録。
-- **流れ**: 直接入力された文字列はベースの `parse_proxy()` で解析し `proxies` に登録して参照（ラベル自動: `host:port`）。起動時に `xamproxy:<id>` を実文字列へ置換（01 の 5 節）。
+- **流れ**: 直接入力された文字列はベースの `parse_proxy()` で解析し `proxies` に登録して参照（ラベル自動: `host:port`）。起動時に `xpmproxy:<id>` を実文字列へ置換（01 の 5 節）。
 - **入力・検証**: ベースが受ける形式（`user:pass@host:port`、`host:port:user:pass`、`socks5://…`）。種類は http/https/socks4/socks5。
 - **データ**: `proxies`、`secrets`（パスワード）、`profiles.proxy_id`。
 - **API**: `GET/POST /api/v1/proxies`、`PATCH/DELETE /proxies/{id}`。

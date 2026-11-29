@@ -61,3 +61,23 @@ def test_apply_environment(_reload_config, monkeypatch, tmp_path):
     assert os.environ["FOXPROFILE_PROFILES_FILE"] == str(tmp_path / "profiles.json")
     assert os.environ["FOXPROFILE_LOG_DIR"] == str(tmp_path / "logs")
     assert os.environ["FOXPROFILE_API_PORT"] == "39200"
+
+
+def test_default_language_ja(_reload_config, monkeypatch):
+    monkeypatch.delenv("XPM_LANG", raising=False)
+    importlib.reload(config)
+    assert config.LANGUAGE == "ja"
+
+
+def test_language_env_override(_reload_config, monkeypatch):
+    monkeypatch.setenv("XPM_LANG", "en")
+    importlib.reload(config)
+    assert config.LANGUAGE == "en"
+
+
+def test_apply_environment_sets_language(_reload_config, monkeypatch, tmp_path):
+    monkeypatch.setenv("XPM_HOME", str(tmp_path))
+    monkeypatch.setenv("XPM_LANG", "en")
+    importlib.reload(config)
+    config.apply_environment()
+    assert os.environ["FOXPROFILE_LANG"] == "en"

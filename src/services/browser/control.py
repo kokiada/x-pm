@@ -8,8 +8,10 @@ stdout as "CONTROL:<port>:<token>" so the launcher can forward API calls.
 from __future__ import annotations
 
 import base64
+import inspect
 import re
 import secrets
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -74,6 +76,19 @@ class PageController:
     def __init__(self, context: Any) -> None:
         self._context = context
         self._current: Any = None
+        # B-01: 拡張が登録したアクション（prefix -> handler object）。
+        self._registered: dict[str, Any] = {}
+
+    def register_actions(self, prefix: str, obj: Any) -> None:
+        """Register extra actions under ``<prefix>.<name>``.
+
+        B-01 (x-pm): X 操作などの高水準アクションを子プロセス内で動かす
+        ための拡張点。``obj`` の公開メソッドが ``dispatch()`` から呼べる。
+        同期・非同期メソッドのどちらでもよい。
+        """
+        if not prefix or "." in prefix or prefix.startswith("_"):
+            raise ControlError(f"Invalid action prefix '{prefix}'")
+        self._registered[prefix] = obj
 
     # --- page selection ---------------------------------------------------
 
@@ -237,12 +252,25 @@ class PageController:
     )
 
     async def dispatch(self, action: str, params: dict[str, Any]) -> Any:
-        if action not in self.ACTIONS:
-            raise ControlError(f"Unknown action '{action}'")
-        try:
-            return await getattr(self, action)(**params)
-        except TypeError as e:
-            raise ControlError(f"Invalid parameters for '{action}': {e}") from e
+        if action in self.ACTIONS:
+            try:
+                return await getattr(self, action)(**params)
+            except TypeError as e:
+                raise ControlError(f"Invalid parameters for '{action}': {e}") from e
+        if "." in action:
+            prefix, _, name = action.partition(".")
+            obj = self._registered.get(prefix)
+            if obj is not None and not name.startswith("_"):
+                handler = getattr(obj, name, None)
+                if callable(handler):
+                    try:
+                        result = handler(**params)
+                        if inspect.isawaitable(result):
+                            result = await result
+                        return result
+                    except TypeError as e:
+                        raise ControlError(f"Invalid parameters for '{action}': {e}") from e
+        raise ControlError(f"Unknown action '{action}'")
 
 
 def build_app(controller: PageController, token: str) -> web.Application:
@@ -269,10 +297,20 @@ def build_app(controller: PageController, token: str) -> web.Application:
     return app
 
 
-async def serve(context: Any) -> tuple[web.AppRunner, int, str]:
-    """Start the control server for a context. Returns (runner, port, token)."""
+async def serve(
+    context: Any,
+    on_controller: Callable[[PageController], None] | None = None,
+) -> tuple[web.AppRunner, int, str]:
+    """Start the control server for a context. Returns (runner, port, token).
+
+    ``on_controller`` (B-01) is called with the new controller before the
+    server starts, so extensions can register extra actions on it.
+    """
     token = secrets.token_urlsafe(24)
-    runner = web.AppRunner(build_app(PageController(context), token), access_log=None)
+    controller = PageController(context)
+    if on_controller is not None:
+        on_controller(controller)
+    runner = web.AppRunner(build_app(controller, token), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()

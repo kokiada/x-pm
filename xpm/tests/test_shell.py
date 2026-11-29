@@ -55,3 +55,26 @@ def test_shell_build_is_idempotent():
     # 再構築してもコントロールは 1 個のまま（古いものが残らない）。
     assert len(page.controls) == 1
     assert shell.page is page
+
+
+def test_shell_subtitle_follows_language():
+    from src.core.strings import set_language
+
+    page = _FakePage()
+    set_language("ja")
+    try:
+        Shell().build(page)  # type: ignore[arg-type]
+    finally:
+        set_language("en")
+    texts = _texts(page.controls[0])
+    assert "アンチディテクト・プロファイル管理" in texts
+
+
+def test_shell_subtitle_english_when_language_is_en():
+    from src.core.strings import set_language
+
+    set_language("en")
+    page = _FakePage()
+    Shell().build(page)  # type: ignore[arg-type]
+    texts = _texts(page.controls[0])
+    assert "Anti-detect profile manager" in texts

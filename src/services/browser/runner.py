@@ -169,6 +169,45 @@ def pin_geoip_locale(locale: str) -> None:
     SELECTOR.from_region = lambda region: pinned
 
 
+def _extend_launch_config(profile_dir: str, launch_config: dict) -> dict:
+    """B-03: xpm の起動フックで launch_config を拡張する。
+
+    環境変数 XPM_HOOKS=1 のときだけ ``xpm.runner_hooks.extend`` を呼ぶ。
+    xpm が無い・失敗した場合はベースの起動を壊さない（元の設定のまま）。
+    """
+    if os.environ.get("XPM_HOOKS") != "1":
+        return launch_config
+    try:
+        from xpm.runner_hooks import extend
+    except Exception as e:
+        _safe_print(f"xpm hooks unavailable: {_compact_error(e, 200)}")
+        return launch_config
+    try:
+        return extend(profile_dir, launch_config) or launch_config
+    except Exception as e:
+        _safe_print(f"xpm hooks failed: {_compact_error(e, 200)}")
+        return launch_config
+
+
+def _register_xpm_actions(controller: object) -> None:
+    """B-01/B-03: xpm の x.* アクションを制御サーバへ登録する。
+
+    XPM_HOOKS=1 のときだけ ``xpm.runner_hooks.register_actions`` を呼ぶ。
+    失敗しても制御サーバ自体は動き続ける。
+    """
+    if os.environ.get("XPM_HOOKS") != "1":
+        return
+    try:
+        from xpm.runner_hooks import register_actions
+    except Exception as e:
+        _safe_print(f"xpm hooks unavailable: {_compact_error(e, 200)}")
+        return
+    try:
+        register_actions(controller)
+    except Exception as e:
+        _safe_print(f"xpm action registration failed: {_compact_error(e, 200)}")
+
+
 async def run_browser(
     profile_name: str,
     proxy_str: str,
@@ -188,6 +227,7 @@ async def run_browser(
         "persistent_context": True,
         **geo_overrides(timezone, locale),
     }
+    launch_config = _extend_launch_config(profile_dir, launch_config)
 
     proxy_config = parse_proxy(proxy_str)
     if proxy_config:
@@ -237,7 +277,9 @@ async def run_browser(
             context.on("page", watch)
             context.on("close", lambda: close_event.set())
 
-            control_runner, port, token = await control.serve(context)
+            control_runner, port, token = await control.serve(
+                context, on_controller=_register_xpm_actions
+            )
             # CONTROL must precede BROWSER_STARTED: the launcher reports the
             # profile ready on BROWSER_STARTED and callers may control it at once.
             _safe_print(f"CONTROL:{port}:{token}")

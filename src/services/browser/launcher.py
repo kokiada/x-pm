@@ -59,6 +59,8 @@ class BrowserLauncher:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._active_sessions: dict[str, subprocess.Popen] = {}
+        # B-05: 裏起動（headless）のプロファイル名。running_count() の対象外。
+        self._headless: set[str] = set()
         self._stop_notifiers: dict[str, threading.Event] = {}
         self._launch_results: dict[str, _LaunchResult] = {}
         self._busy: set[str] = set()
@@ -112,9 +114,12 @@ class BrowserLauncher:
         on_start: Callable[[], None] | None = None,
         on_ready: Callable[[], None] | None = None,
         on_stop: Callable[[], None] | None = None,
+        headless: bool = False,
     ) -> bool:
         """Launch a profile's browser in the background.
 
+        ``headless`` (B-05): True なら裏起動。裏起動は ``running_count()``
+        に数えない（PRF-29 の同時起動上限は表示起動だけが対象）。
         Returns False, without calling any callback, when the profile already
         has a browser. Otherwise returns True and later calls on_ready or
         on_stop, also when spawning fails. Raises ProfileBusyError while
@@ -144,6 +149,7 @@ class BrowserLauncher:
                     if self._stop_notifiers.get(profile.name) is stop_event:
                         self._controls.pop(profile.name, None)
                         self._active_sessions.pop(profile.name, None)
+                        self._headless.discard(profile.name)
                         self._stop_notifiers.pop(profile.name, None)
                 log_callback(get_string("session_ended", name=profile.name))
                 logger.info(f"Session ended for profile: {profile.name}")
@@ -160,9 +166,16 @@ class BrowserLauncher:
                 on_start()
 
             try:
-                proc = spawn_browser(profile)
+                # B-02: 裏起動は子プロセスの環境変数だけ FOXPROFILE_HEADLESS
+                # を上書きする（親プロセスの設定は変えない）。
+                if headless:
+                    proc = spawn_browser(profile, env_overrides={"FOXPROFILE_HEADLESS": "true"})
+                else:
+                    proc = spawn_browser(profile)
                 with self._lock:
                     self._active_sessions[profile.name] = proc
+                    if headless:
+                        self._headless.add(profile.name)
                     self._stop_notifiers[profile.name] = stop_event
                     self._busy.discard(profile.name)
                     registered = True
@@ -198,6 +211,7 @@ class BrowserLauncher:
             if profile_name not in self._active_sessions:
                 return False
             proc = self._active_sessions.pop(profile_name)
+            self._headless.discard(profile_name)
             notifier = self._stop_notifiers.pop(profile_name, None)
             self._controls.pop(profile_name, None)
         if notifier:
@@ -243,12 +257,20 @@ class BrowserLauncher:
             stale = [n for n, p in self._active_sessions.items() if p.poll() is not None]
             for n in stale:
                 self._active_sessions.pop(n, None)
+                self._headless.discard(n)
                 self._stop_notifiers.pop(n, None)
                 self._controls.pop(n, None)
             return set(self._active_sessions.keys())
 
     def running_count(self) -> int:
-        return len(self.running_profile_names())
+        """Visible launches only; background (headless) launches don't count.
+
+        B-05 (PRF-29): the simultaneous-launch limit applies to visible
+        browsers. Background job browsers run in a separate quota.
+        """
+        names = self.running_profile_names()
+        with self._lock:
+            return sum(1 for n in names if n not in self._headless)
 
     def is_running(self, profile_name: str) -> bool:
         with self._lock:
@@ -257,6 +279,7 @@ class BrowserLauncher:
             if self._active_sessions[profile_name].poll() is None:
                 return True
             del self._active_sessions[profile_name]
+            self._headless.discard(profile_name)
             self._stop_notifiers.pop(profile_name, None)
             self._controls.pop(profile_name, None)
             return False

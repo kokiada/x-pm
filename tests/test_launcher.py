@@ -145,3 +145,41 @@ def test_api_launch_answers_409_when_the_browser_appeared_meanwhile(tmp_path, mo
 
     assert r.status_code == 409
     assert r.json()["detail"] == "Browser already running"
+
+
+# --- B-05: 裏起動は running_count に数えない --------------------------------------
+
+
+def test_headless_launch_is_not_counted(bl, monkeypatch):
+    seen = {}
+
+    def spawn(profile, env_overrides=None):
+        seen["env"] = env_overrides
+        return FakeProc()
+
+    monkeypatch.setattr(launcher_mod, "spawn_browser", spawn)
+    assert bl.start_thread(Profile(name="bg"), lambda m: None, headless=True) is True
+    assert seen["env"] == {"FOXPROFILE_HEADLESS": "true"}
+    assert bl.running_count() == 0
+    assert bl.running_profile_names() == {"bg"}
+    assert bl.is_running("bg") is True
+    assert bl.start_thread(Profile(name="fg"), lambda m: None) is True
+    assert bl.running_count() == 1
+    assert bl.running_profile_names() == {"bg", "fg"}
+    # 同じプロファイルの二重起動は裏起動でも拒否される
+    assert bl.start_thread(Profile(name="bg"), lambda m: None) is False
+
+
+def test_stopping_headless_launch_restores_count(bl, monkeypatch):
+    def spawn(profile, env_overrides=None):
+        return FakeProc()
+
+    monkeypatch.setattr(launcher_mod, "spawn_browser", spawn)
+    bl.start_thread(Profile(name="bg"), lambda m: None, headless=True)
+    bl.start_thread(Profile(name="fg"), lambda m: None)
+    assert bl.running_count() == 1
+    assert bl.stop_profile("bg") is True
+    assert bl.running_count() == 1
+    assert bl.running_profile_names() == {"fg"}
+    assert bl.stop_profile("fg") is True
+    assert bl.running_count() == 0

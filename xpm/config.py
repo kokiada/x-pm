@@ -18,6 +18,9 @@ APP_PACKAGE = "xpm"
 API_HOST = os.environ.get("XPM_API_HOST", "127.0.0.1")
 API_PORT = int(os.environ.get("XPM_API_PORT", "39200"))
 
+# UI 言語。既定は日本語（B-04 / WBS 2.7.3）。XPM_LANG=en で英語に戻せる。
+LANGUAGE = os.environ.get("XPM_LANG", "ja")
+
 
 def _default_home() -> Path:
     """XPM_HOME の既定値。Windows は %LOCALAPPDATA%\\x-pm、それ以外は開発用に
@@ -69,4 +72,5 @@ def apply_environment(home: Path | None = None) -> Path:
     os.environ["FOXPROFILE_LOG_DIR"] = str(log_dir(resolved))
     os.environ["FOXPROFILE_API_HOST"] = API_HOST
     os.environ["FOXPROFILE_API_PORT"] = str(API_PORT)
+    os.environ["FOXPROFILE_LANG"] = LANGUAGE
     return resolved

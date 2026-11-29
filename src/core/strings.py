@@ -1,5 +1,12 @@
 from .config import LANGUAGE
 
+# B-04: xpm があれば日本語辞書を取り込む。xpm が無い環境（ベース単体）では
+# en/vi のみで従来どおり動く。STRINGS_JA は純粋な辞書で src を import しない。
+try:
+    from xpm.ui.strings_ja import STRINGS_JA
+except ImportError:
+    STRINGS_JA = {}
+
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "app_name": "FoxProfile",
@@ -384,6 +391,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "geo_warn_locale_country": "Locale {locale} không thuộc quốc gia của IP ({country})",
     },
 }
+
+if STRINGS_JA:
+    STRINGS["ja"] = STRINGS_JA
 
 _ACTIVE = STRINGS.get(LANGUAGE, STRINGS["en"])
 

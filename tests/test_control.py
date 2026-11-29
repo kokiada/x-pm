@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from src.services.browser.control import ControlError, PageController, _check_url
+from src.services.browser.control import ControlError, PageController, _check_url, serve
 
 
 @pytest.mark.parametrize(
@@ -122,3 +122,70 @@ def test_percent_encoded_blocked_schemes(url):
 def test_malformed_url_is_a_control_error(url):
     with pytest.raises(ControlError):
         _check_url(url)
+
+
+# --- B-01: 登録アクション --------------------------------------------------------
+
+
+class XActions:
+    def __init__(self):
+        self.calls = []
+
+    def post(self, text: str) -> dict:
+        self.calls.append(("post", text))
+        return {"posted": text}
+
+    async def health(self) -> dict:
+        return {"ok": True}
+
+
+def test_registered_actions_dispatch_sync_and_async():
+    c = PageController(FakeContext())
+    actions = XActions()
+    c.register_actions("x", actions)
+    assert run(c.dispatch("x.post", {"text": "hi"})) == {"posted": "hi"}
+    assert run(c.dispatch("x.health", {})) == {"ok": True}
+    assert actions.calls == [("post", "hi")]
+
+
+def test_registered_actions_unknown_prefix_method_and_private():
+    c = PageController(FakeContext())
+    c.register_actions("x", XActions())
+    with pytest.raises(ControlError, match="Unknown action"):
+        run(c.dispatch("x.nope", {}))
+    with pytest.raises(ControlError, match="Unknown action"):
+        run(c.dispatch("y.post", {"text": "hi"}))
+    with pytest.raises(ControlError, match="Unknown action"):
+        run(c.dispatch("x._private", {}))
+
+
+def test_registered_actions_bad_params_and_prefix():
+    c = PageController(FakeContext())
+    c.register_actions("x", XActions())
+    with pytest.raises(ControlError, match="Invalid parameters"):
+        run(c.dispatch("x.post", {"nope": 1}))
+    with pytest.raises(ControlError):
+        c.register_actions("bad.prefix", XActions())
+    with pytest.raises(ControlError):
+        c.register_actions("", XActions())
+
+
+def test_builtin_actions_are_not_shadowed_by_registered():
+    c = PageController(FakeContext())
+    c.register_actions("x", XActions())
+    result = run(c.dispatch("navigate", {"url": "https://example.com"}))
+    assert result["url"] == "https://example.com"
+
+
+def test_serve_calls_on_controller():
+    seen = []
+
+    async def main():
+        runner, port, token = await serve(FakeContext(), on_controller=seen.append)
+        await runner.cleanup()
+        return port, token
+
+    port, token = run(main())
+    assert len(seen) == 1
+    assert isinstance(seen[0], PageController)
+    assert port > 0 and token

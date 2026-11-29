@@ -331,3 +331,56 @@ def test_a_run_dir_others_can_read_is_not_trusted(monkeypatch, tmp_path):
     path.mkdir(mode=0o755)
     path.chmod(0o755)
     assert display._run_dir() is None
+
+
+# --- B-02: env_overrides とプロキシ参照解決 --------------------------------------
+
+
+class _FakePopen:
+    def __init__(self, args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+        self.pid = 424242
+
+    def poll(self):
+        return None
+
+
+def test_spawn_browser_applies_env_overrides(monkeypatch):
+    monkeypatch.setattr(subprocess, "Popen", _FakePopen)
+    proc = process.spawn_browser(Profile(name="p"), env_overrides={"FOXPROFILE_HEADLESS": "true"})
+    assert proc.kwargs["env"]["FOXPROFILE_HEADLESS"] == "true"
+    assert proc.kwargs["env"]["PYTHONPATH"].startswith(process._PROJECT_ROOT)
+
+
+def test_spawn_browser_without_overrides_keeps_parent_env(monkeypatch):
+    monkeypatch.setattr(subprocess, "Popen", _FakePopen)
+    monkeypatch.setenv("FOXPROFILE_HEADLESS", "false")
+    proc = process.spawn_browser(Profile(name="p"))
+    assert proc.kwargs["env"]["FOXPROFILE_HEADLESS"] == "false"
+
+
+def test_proxy_resolver_defaults_to_identity():
+    assert process.resolve_proxy("socks5://user:pass@h:1080") == "socks5://user:pass@h:1080"
+    assert process.resolve_proxy("None") == "None"
+
+
+def test_runner_command_resolves_proxy_reference(monkeypatch):
+    monkeypatch.setattr(
+        process,
+        "_proxy_resolver",
+        lambda p: "socks5://real:1" if p == "xpmproxy:abc" else p,
+    )
+    cmd = process.runner_command(Profile(name="p", proxy="xpmproxy:abc"))
+    assert "socks5://real:1" in cmd
+    assert "xpmproxy:abc" not in cmd
+
+
+def test_set_proxy_resolver_replaces_and_restores():
+    original = process._proxy_resolver
+    process.set_proxy_resolver(lambda p: "resolved")
+    try:
+        assert process.resolve_proxy("anything") == "resolved"
+    finally:
+        process.set_proxy_resolver(original)
+    assert process.resolve_proxy("anything") == "anything"

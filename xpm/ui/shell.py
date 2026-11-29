@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import flet as ft
 
+from src.core.strings import get_string
+
 from .. import config
 
 SHELL_TITLE = config.APP_NAME
@@ -46,6 +48,8 @@ class Shell:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Text(SHELL_TITLE, size=28, weight=ft.FontWeight.BOLD),
+                    # B-04: 言語切替が目に見えるよう、副題は文字列辞書から取る。
+                    ft.Text(get_string("app_subtitle"), size=14),
                     ft.Text(SHELL_PLACEHOLDER, size=14),
                 ],
             )

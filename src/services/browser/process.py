@@ -14,6 +14,26 @@ logger = get_logger("browser.process")
 _PROJECT_ROOT = str(pathlib.Path(__file__).parents[3])
 
 
+# B-02: プロキシ参照の解決フック。既定は恒等変換（ベース単体では従来動作
+# と同じ）。x-pm はここに `xpmproxy:<id>` -> 実値の解決を差し込む。
+def _identity_proxy(proxy: str) -> str:
+    return proxy
+
+
+_proxy_resolver: Callable[[str], str] = _identity_proxy
+
+
+def set_proxy_resolver(resolver: Callable[[str], str]) -> None:
+    """Replace the proxy-reference resolver (see ``resolve_proxy``)."""
+    global _proxy_resolver
+    _proxy_resolver = resolver
+
+
+def resolve_proxy(proxy: str) -> str:
+    """Resolve a proxy reference to the value the runner receives."""
+    return _proxy_resolver(proxy)
+
+
 def runner_command(profile: Profile) -> list[str]:
     """The runner for the profile's engine; both speak the same stdout protocol."""
     if profile.engine == "chrome":
@@ -24,16 +44,26 @@ def runner_command(profile: Profile) -> list[str]:
         sys.executable,
         *runner,
         profile.name,
-        str(profile.proxy),
+        resolve_proxy(str(profile.proxy)),
         profile.os_type,
         profile.timezone or "",
         profile.locale or "",
     ]
 
 
-def spawn_browser(profile: Profile) -> subprocess.Popen:
-    """Spawn the browser subprocess for the given profile."""
+def spawn_browser(
+    profile: Profile,
+    env_overrides: dict[str, str] | None = None,
+) -> subprocess.Popen:
+    """Spawn the browser subprocess for the given profile.
+
+    B-02: ``env_overrides`` applies extra environment variables to the child
+    only (e.g. FOXPROFILE_HEADLESS for a background launch), leaving the
+    parent process untouched.
+    """
     env = os.environ.copy()
+    if env_overrides:
+        env.update(env_overrides)
     existing_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = _PROJECT_ROOT + (
         os.pathsep + existing_pythonpath if existing_pythonpath else ""

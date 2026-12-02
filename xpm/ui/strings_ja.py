@@ -166,6 +166,7 @@ STRINGS_JA: dict[str, str] = {
     "fingerprint_reset": "フィンガープリントを新規作成",
     "fingerprint_reset_hint": "次回起動時は別のデバイスとして表示されます",
     "fingerprint_current": "現在のデバイス: {platform}、{screen}、{cores} コア",
+    "device_cores": "{count}コア",
     "fingerprint_none": "フィンガープリントはまだありません（初回起動時に作成されます）",
     "cookie_stop_first": "Cookie を操作する前に '{name}' を停止してください",
     "cookie_working": "[{name}] Cookie を読み込み中...",

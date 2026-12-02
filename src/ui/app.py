@@ -269,7 +269,7 @@ class App:
         info = fingerprint.summary(os.path.join(DATA_DIR, name))
         if not info:
             return ""
-        cpu = f"{info['hardware_concurrency']} CPU"
+        cpu = get_string("device_cores", count=info["hardware_concurrency"])
         return f"{info['screen']} · {cpu}" if info.get("screen") else cpu
 
     def _build_empty_or_no_results(self) -> ft.Control:

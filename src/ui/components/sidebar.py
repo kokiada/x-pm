@@ -226,7 +226,7 @@ def _copyright_line() -> ft.Container:
 
 
 def _language_switch(active: str, on_language: Callable[[str], None] | None) -> ft.Container:
-    """Segmented Tiếng Việt / English switch, as in the web panel."""
+    """Segmented 日本語 / Tiếng Việt / English switch (2.7.3: 日本語を追加)."""
 
     def seg(code: str, label: str) -> ft.Container:
         on = code == active
@@ -250,5 +250,8 @@ def _language_switch(active: str, on_language: Callable[[str], None] | None) -> 
         padding=3,
         border_radius=8,
         bgcolor=COLORS["cover_deep"],
-        content=ft.Row(spacing=0, controls=[seg("vi", "Tiếng Việt"), seg("en", "English")]),
+        content=ft.Row(
+            spacing=0,
+            controls=[seg("ja", "日本語"), seg("vi", "Tiếng Việt"), seg("en", "English")],
+        ),
     )
